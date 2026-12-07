@@ -108,12 +108,19 @@ fn pick(list: &[serde_json::Value], current: &str) -> Result<Option<Release>, St
         .map(|x| (x["browser_download_url"].as_str().unwrap_or("").to_owned(), x["size"].as_u64().unwrap_or(0)));
     Ok(Some(Release {
         version,
-        notes: r["body"].as_str().unwrap_or("").trim().to_owned(),
+        notes: release_notes(r["body"].as_str().unwrap_or("")),
         asset_url: asset["browser_download_url"].as_str().unwrap_or("").to_owned(),
         size: asset["size"].as_u64().unwrap_or(0),
         page: r["html_url"].as_str().unwrap_or(RELEASES_PAGE).to_owned(),
         setup,
     }))
+}
+
+/// Co je nového: text vydání nad čarou `---` (pod ní je návod k instalaci),
+/// bez markdownového tučného písma (aplikace ukazuje prostý text).
+fn release_notes(body: &str) -> String {
+    let notes = body.lines().take_while(|l| l.trim() != "---").collect::<Vec<_>>().join("\n");
+    notes.replace("**", "").trim().to_owned()
 }
 
 /// Kam patří soubory z balíčku: složka s programem, na macOS celé `Kuro.app`.
@@ -317,6 +324,16 @@ mod tests {
         assert_eq!(s.setup, Some((format!("https://x/desktop-v0.4.0/{SETUP_ASSET}"), 5)));
         // Vydání bez balíčku pro tenhle systém.
         assert!(pick(&[rel("desktop-v0.5.0", false, &["jiny.zip"])], "0.1.0").is_err());
+    }
+
+    #[test]
+    fn notes_without_install_text() {
+        let body = "- Nová **Knihovna**\n- Jedno okno\n\n---\n\n**Instalace.** irm …";
+        assert_eq!(release_notes(body), "- Nová Knihovna\n- Jedno okno");
+        // Starší vydání bez čáry: celý text.
+        assert_eq!(release_notes("  jen text \n"), "jen text");
+        // Čára i s mezerami okolo.
+        assert_eq!(release_notes("a\n  ---  \nb"), "a");
     }
 
     #[test]

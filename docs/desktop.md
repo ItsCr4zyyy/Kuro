@@ -236,8 +236,12 @@ CI (`.github/workflows/desktop.yml`) pustí testy a obě instalace se spuštěn�
 
 ### Vydání nové verze pro počítač
 
-1. Zvyš `version` v `desktop/Cargo.toml` (třeba `0.1.1`) a commitni.
-2. `git tag desktop-v0.1.1 && git push origin main desktop-v0.1.1`
+1. Zvyš `version` v `desktop/Cargo.toml` (třeba `0.1.5`) a do `desktop/CHANGELOG.md` přidej sekci
+   `## 0.1.5` s tím, co je nového. Commitni.
+   - Ta sekce bude nahoře ve vydání na GitHubu (pod ní návod k instalaci) a aplikace ji ukáže
+     u nalezené aktualizace.
+   - Bez sekce pro vydávanou verzi build selže.
+2. `git tag desktop-v0.1.5 && git push origin main desktop-v0.1.5`
 3. GitHub Actions sestaví a otestuje balíčky pro všechny tři systémy a zveřejní vydání
    **jako pre-release** (nikdy „latest“, ta patří Androidu). Když tag neodpovídá `Cargo.toml`, build selže.
 4. Kuro na počítačích novou verzi nabídne po kliknutí na „Zkontrolovat aktualizace“.
