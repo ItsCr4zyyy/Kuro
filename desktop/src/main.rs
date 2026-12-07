@@ -1055,8 +1055,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     ui.run()?;
     if smoke {
-        let mpv_ok = the_app.mpv.is_some();
-        println!("kuro smoke: okno ok, mpv {}", if mpv_ok { "ok" } else { "CHYBÍ" });
+        let mpv_ok = the_app.mpv.as_ref().is_some_and(|m| m.has_gl());
+        println!(
+            "kuro smoke: okno ok, mpv {}",
+            match &the_app.mpv {
+                Some(m) if m.has_gl() => "ok",
+                Some(_) => "načtené, ale bez vykreslování (OpenGL)",
+                None => "CHYBÍ",
+            }
+        );
         if !mpv_ok {
             return Err("mpv chybí".into());
         }

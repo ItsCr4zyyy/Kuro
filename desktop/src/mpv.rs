@@ -250,6 +250,18 @@ impl Mpv {
         ] {
             mpv.set_option(k, v);
         }
+        // Diagnostika: KURO_MPV_LOG=1 → log mpv na stderr; KURO_MPV_OPTS="a=b,c=d" → další volby.
+        if std::env::var_os("KURO_MPV_LOG").is_some() {
+            mpv.set_option("terminal", "yes");
+            mpv.set_option("msg-level", "all=v");
+        }
+        if let Ok(extra) = std::env::var("KURO_MPV_OPTS") {
+            for kv in extra.split(',').filter(|s| !s.is_empty()) {
+                if let Some((k, v)) = kv.split_once('=') {
+                    mpv.set_option(k.trim(), v.trim());
+                }
+            }
+        }
         let rc = unsafe { (mpv.api.initialize)(mpv.handle) };
         if rc < 0 {
             return Err(format!("mpv_initialize: {}", mpv.error(rc)));
@@ -402,12 +414,36 @@ impl Mpv {
 
     /// Vytvoří render kontext. Volat jen během `RenderingSetup` Slintu —
     /// `get_proc_address` platí jen v tu chvíli (mpv si funkce načte hned).
+    /// Je připravené vykreslování videa do okna?
+    pub fn has_gl(&self) -> bool {
+        !self.render.get().is_null()
+    }
+
     pub fn init_gl(&self, get_proc_address: &dyn Fn(&CStr) -> *const c_void, on_frame: Box<dyn Fn() + Send + Sync>) -> Result<(), String> {
         unsafe extern "C" fn gpa(ctx: *mut c_void, name: *const c_char) -> *mut c_void {
             let f = &*(ctx as *const &dyn Fn(&CStr) -> *const c_void);
             f(CStr::from_ptr(name)) as *mut c_void
         }
         let gpa_ref: &dyn Fn(&CStr) -> *const c_void = get_proc_address;
+        // Bez platného OpenGL kontextu by mpv spadlo; ověřit dřív, než ho dostane.
+        {
+            type GetString = unsafe extern "C" fn(u32) -> *const c_char;
+            let f = get_proc_address(c"glGetString");
+            if f.is_null() {
+                return Err("OpenGL: glGetString chybí".into());
+            }
+            let get: GetString = unsafe { std::mem::transmute(f) };
+            let text = |id: u32| {
+                let p = unsafe { get(id) };
+                (!p.is_null()).then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
+            };
+            let (Some(version), renderer) = (text(0x1F02), text(0x1F01)) else {
+                return Err("OpenGL kontext není aktivní (glGetString vrátil NULL)".into());
+            };
+            if std::env::var_os("KURO_MPV_LOG").is_some() || std::env::var_os("KURO_SMOKE").is_some() {
+                eprintln!("OpenGL: {version} · {}", renderer.unwrap_or_default());
+            }
+        }
         let mut init = MpvOpenglInitParams {
             get_proc_address: Some(gpa),
             get_proc_address_ctx: &gpa_ref as *const _ as *mut c_void,

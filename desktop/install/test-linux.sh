@@ -33,6 +33,11 @@ if [ "$SMOKE" = "--smoke" ]; then
         echo "$out"
         # Diagnostika: bez mpv, a backtrace z gdb.
         echo "-- bez mpv:"; HOME="$FAKE_HOME" KURO_SMOKE=1 KURO_NO_MPV=1 "${run[@]}" "$FAKE_HOME/.local/bin/kuro" 2>&1 || true
+        echo "-- log mpv:"; HOME="$FAKE_HOME" KURO_SMOKE=1 KURO_MPV_LOG=1 "${run[@]}" "$FAKE_HOME/.local/bin/kuro" 2>&1 | tail -60 || true
+        for opts in gpu-hwdec-interop=no hwdec=no,gpu-hwdec-interop=no; do
+            echo "-- KURO_MPV_OPTS=$opts:"
+            HOME="$FAKE_HOME" KURO_SMOKE=1 KURO_MPV_OPTS="$opts" "${run[@]}" "$FAKE_HOME/.local/bin/kuro" 2>&1 | tail -5 || true
+        done
         if command -v gdb >/dev/null; then
             echo "-- gdb:"; HOME="$FAKE_HOME" KURO_SMOKE=1 "${run[@]}" gdb -q -batch -ex run -ex "thread apply all bt 25" "$D/kuro-app/kuro" 2>&1 | tail -120 || true
         fi
