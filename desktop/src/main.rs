@@ -965,7 +965,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     st(&ui).set_version(s(env!("CARGO_PKG_VERSION")));
     images::init(rt.handle().clone(), dirs::cache_dir().unwrap_or_else(|| dir.clone()).join("Kuro"), &ui);
 
-    let mpv = match mpv::Mpv::new() {
+    // KURO_NO_MPV=1: bez přehrávače (diagnostika, když mpv padá).
+    let mpv_result = if std::env::var_os("KURO_NO_MPV").is_some() {
+        Err("vypnuto přes KURO_NO_MPV".to_owned())
+    } else {
+        mpv::Mpv::new()
+    };
+    let mpv = match mpv_result {
         Ok(m) => Some(Rc::new(m)),
         Err(e) => {
             eprintln!("mpv: {e}");

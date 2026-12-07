@@ -29,7 +29,15 @@ grep -q "^Exec=$D/kuro-app/kuro$" "$D/applications/kuro.desktop" && ok "položka
 if [ "$SMOKE" = "--smoke" ]; then
     echo "== kouřový test"
     if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then run=(); else run=(xvfb-run -a -s "-screen 0 1280x800x24"); fi
-    out="$(HOME="$FAKE_HOME" KURO_SMOKE=1 "${run[@]}" "$FAKE_HOME/.local/bin/kuro" 2>&1)" || { echo "$out"; fail "Kuro nenaběhlo"; }
+    if ! out="$(HOME="$FAKE_HOME" KURO_SMOKE=1 "${run[@]}" "$FAKE_HOME/.local/bin/kuro" 2>&1)"; then
+        echo "$out"
+        # Diagnostika: bez mpv, a backtrace z gdb.
+        echo "-- bez mpv:"; HOME="$FAKE_HOME" KURO_SMOKE=1 KURO_NO_MPV=1 "${run[@]}" "$FAKE_HOME/.local/bin/kuro" 2>&1 || true
+        if command -v gdb >/dev/null; then
+            echo "-- gdb:"; HOME="$FAKE_HOME" KURO_SMOKE=1 "${run[@]}" gdb -q -batch -ex run -ex "thread apply all bt 25" "$D/kuro-app/kuro" 2>&1 | tail -120 || true
+        fi
+        fail "Kuro nenaběhlo"
+    fi
     echo "$out" | grep -q "kuro smoke: okno ok, mpv ok" && ok "okno i mpv" || { echo "$out"; fail "kouřový test"; }
 fi
 
