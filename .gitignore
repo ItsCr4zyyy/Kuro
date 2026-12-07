@@ -27,3 +27,7 @@ Thumbs.db
 
 # Vydané APK (nahrávají se do GitHub Releases)
 dist/
+
+# Desktop (Slint)
+desktop/target/
+desktop/third_party/

@@ -1,0 +1,318 @@
+import { Theme, AppState } from "state.slint";
+import { Button, Toggle, Field, Chip, Spinner } from "widgets.slint";
+
+component Group inherits Rectangle {
+    in property <string> title;
+    border-radius: 16px;
+    background: Theme.surface;
+    VerticalLayout {
+        padding: 22px;
+        spacing: 14px;
+        Text {
+            text: root.title;
+            color: Theme.accent;
+            font-size: 14px;
+            font-weight: 700;
+        }
+        @children
+    }
+}
+
+component Note inherits Text {
+    color: Theme.muted;
+    font-size: 13px;
+    wrap: word-wrap;
+}
+
+component Row inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    spacing: 16px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 600;
+        }
+        if root.note != "": Note {
+            text: root.note;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Toggle {
+            checked: root.checked;
+            enabled: root.enabled;
+            toggled(v) => { root.toggled(v); }
+        }
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: #ffffff14;
+}
+
+export component SettingsPage inherits Rectangle {
+    background: Theme.bg;
+    property <string> user;
+    property <string> pass;
+
+    Flickable {
+        y: 72px;
+        height: root.height - 72px;
+        content-height: col.preferred-height;
+        changed content-y => { AppState.nav-solid = self.content-y < -4px; }
+        col := VerticalLayout {
+            padding-left: max(Theme.pad, (root.width - 760px) / 2);
+            padding-right: max(Theme.pad, (root.width - 760px) / 2);
+            padding-top: 12px;
+            padding-bottom: 48px;
+            spacing: 18px;
+
+            Text {
+                text: "Nastavení";
+                color: Theme.text;
+                font-size: 32px;
+                font-weight: 800;
+            }
+
+            Group {
+                title: "Zdroje";
+                Row {
+                    title: "Webshare";
+                    note: AppState.ws-note;
+                    checked: AppState.prov-webshare;
+                    toggled(v) => { AppState.set-provider(0, v); }
+                }
+                if AppState.ws-logged-in: HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: "Odhlásit";
+                        primary: false;
+                        clicked => { AppState.ws-logout(); }
+                    }
+                }
+                if !AppState.ws-logged-in: VerticalLayout {
+                    spacing: 10px;
+                    Field {
+                        placeholder: "Uživatelské jméno nebo e-mail";
+                        text <=> root.user;
+                    }
+                    Field {
+                        placeholder: "Heslo";
+                        password: true;
+                        text <=> root.pass;
+                        accepted => { AppState.ws-login(root.user, root.pass); }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 14px;
+                        Button {
+                            text: AppState.ws-busy ? "Přihlašuji…" : "Přihlásit k Webshare";
+                            enabled: !AppState.ws-busy && root.user != "" && root.pass != "";
+                            clicked => { AppState.ws-login(root.user, root.pass); }
+                        }
+                    }
+                    Note {
+                        text: "Heslo se neukládá, Kuro si pamatuje jen přihlašovací token v tomhle počítači.";
+                    }
+                    if AppState.ws-error != "": Text {
+                        text: AppState.ws-error;
+                        color: #ffb4b6;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
+                Divider { }
+                Row {
+                    title: "Přehraj.to";
+                    note: "Bez účtu. Převod do 1080p, obvykle jedna zvuková stopa, titulky.";
+                    checked: AppState.prov-prehrajto;
+                    toggled(v) => { AppState.set-provider(1, v); }
+                }
+                Row {
+                    title: "Hellspy";
+                    note: "Bez účtu. Převod do 1080p, titulky. Část souborů je stejná jako na Přehraj.to.";
+                    checked: AppState.prov-hellspy;
+                    toggled(v) => { AppState.set-provider(2, v); }
+                }
+                if AppState.no-provider: Text {
+                    text: "Žádný zdroj není zapnutý, nic nepůjde přehrát.";
+                    color: #ffb4b6;
+                    font-size: 13px;
+                }
+            }
+
+            Group {
+                title: "Obsah";
+                Note {
+                    text: "Co se má ukazovat na domovské stránce a v hledání. Rozkoukané zůstanou v Pokračovat ve sledování.";
+                }
+                Row {
+                    title: "Filmy";
+                    checked: AppState.show-movies;
+                    enabled: !(AppState.show-movies && !AppState.show-series && !AppState.show-anime);
+                    toggled(v) => { AppState.set-content(0, v); }
+                }
+                Row {
+                    title: "Seriály";
+                    checked: AppState.show-series;
+                    enabled: !(AppState.show-series && !AppState.show-movies && !AppState.show-anime);
+                    toggled(v) => { AppState.set-content(1, v); }
+                }
+                Row {
+                    title: "Anime";
+                    checked: AppState.show-anime;
+                    enabled: !(AppState.show-anime && !AppState.show-movies && !AppState.show-series);
+                    toggled(v) => { AppState.set-content(2, v); }
+                }
+            }
+
+            Group {
+                title: "Paměť";
+                Text {
+                    text: "Kolik titulů si Kuro pamatuje";
+                    color: Theme.text;
+                    font-size: 15px;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    Chip {
+                        text: "1 000";
+                        selected: AppState.max-titles == 1000;
+                        clicked => { AppState.set-max-titles(1000); }
+                    }
+                    Chip {
+                        text: "3 000";
+                        selected: AppState.max-titles == 3000;
+                        clicked => { AppState.set-max-titles(3000); }
+                    }
+                    Chip {
+                        text: "10 000";
+                        selected: AppState.max-titles == 10000;
+                        clicked => { AppState.set-max-titles(10000); }
+                    }
+                }
+                Note {
+                    text: "Oblíbené a rozkoukané se nemažou nikdy. Ostatní tituly ubývají podle toho, jak dlouho tě nezajímaly.";
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: AppState.cleaning ? "Pročišťuji…" : "Pročistit paměť";
+                        primary: false;
+                        enabled: !AppState.cleaning;
+                        clicked => { AppState.clean-memory(); }
+                    }
+                }
+                if AppState.clean-result != "": Note {
+                    text: AppState.clean-result;
+                }
+            }
+
+            Group {
+                title: "Záloha";
+                Note {
+                    text: "Oblíbené, rozkoukané a nastavení do jednoho souboru. Jde přenést i z/do Kuro na Androidu. Bez účtu a hesel.";
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 12px;
+                    Button {
+                        text: "Zálohovat";
+                        clicked => { AppState.backup-export(); }
+                    }
+                    Button {
+                        text: "Obnovit";
+                        primary: false;
+                        clicked => { AppState.backup-import(); }
+                    }
+                }
+                if AppState.backup-result != "": Note {
+                    text: AppState.backup-result;
+                }
+            }
+
+            Group {
+                title: "Aktualizace";
+                Text {
+                    text: "Verze \{AppState.version}";
+                    color: Theme.text;
+                    font-size: 15px;
+                }
+                Note {
+                    text: "Kuro nic nekontroluje samo. Jen když klikneš, zeptá se GitHubu (bez přihlášení).";
+                }
+                if AppState.update-version == "": HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: AppState.update-busy ? "Hledám…" : "Zkontrolovat aktualizace";
+                        primary: false;
+                        enabled: !AppState.update-busy;
+                        clicked => { AppState.update-check(); }
+                    }
+                }
+                if AppState.update-version != "": VerticalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: "K dispozici je verze \{AppState.update-version}";
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 600;
+                    }
+                    if AppState.update-notes != "": Note {
+                        text: AppState.update-notes;
+                    }
+                    if !AppState.update-done: HorizontalLayout {
+                        alignment: start;
+                        spacing: 12px;
+                        Button {
+                            text: AppState.update-busy
+                                ? "Stahuji… \{round(AppState.update-progress * 100)} %"
+                                : "Stáhnout a nainstalovat (\{AppState.update-size})";
+                            enabled: !AppState.update-busy;
+                            clicked => { AppState.update-install(); }
+                        }
+                        Button {
+                            text: "Otevřít na GitHubu";
+                            primary: false;
+                            clicked => { AppState.update-open-page(); }
+                        }
+                    }
+                    if AppState.update-done: HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "Restartovat Kuro";
+                            clicked => { AppState.update-restart(); }
+                        }
+                    }
+                }
+                if AppState.update-message != "": Note {
+                    text: AppState.update-message;
+                }
+            }
+
+            Group {
+                title: "Soukromí";
+                Note {
+                    text: "Všechno zůstává v počítači: historie, pozice i oblíbené. Kuro nemá vlastní server ani cloud. Ven jdou jen dotazy na katalog (Cinemeta, Wikidata, AniList) a na zapnuté zdroje.";
+                }
+            }
+
+            Text {
+                text: "Kuro \{AppState.version} · soukromý projekt · GPL-3.0";
+                color: Theme.muted;
+                font-size: 12px;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}

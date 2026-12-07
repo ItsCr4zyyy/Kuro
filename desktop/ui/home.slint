@@ -1,0 +1,105 @@
+import { Theme, AppState, Images } from "state.slint";
+import { Button, PosterCard, ContinueCard, Shelf, Spinner } from "widgets.slint";
+
+export component HomePage inherits Rectangle {
+    background: Theme.bg;
+    property <length> hero-height: clamp(root.height * 0.68, 420px, 760px);
+
+    flick := Flickable {
+        content-height: content.preferred-height;
+        changed content-y => { AppState.nav-solid = self.content-y < -40px; }
+        content := VerticalLayout {
+            padding-bottom: 40px;
+            spacing: 18px;
+
+            // Velký doporučený titul.
+            Rectangle {
+                height: root.hero-height;
+                clip: true;
+                if AppState.hero.valid: Image {
+                    width: 100%;
+                    height: parent.height - 2px;
+                    source: Images.backdrop(AppState.hero.backdrop, Images.epoch);
+                    image-fit: cover;
+                    vertical-alignment: top;
+                }
+                Rectangle {
+                    background: @linear-gradient(90deg, #0B0A0Df2 0%, #0B0A0Daa 35%, transparent 70%);
+                }
+                Rectangle {
+                    background: @linear-gradient(180deg, #0B0A0D99 0%, transparent 25%, transparent 65%, #0B0A0D 97%);
+                }
+                if AppState.hero.valid: VerticalLayout {
+                    x: Theme.pad;
+                    y: parent.height - self.preferred-height - 30px;
+                    width: min(620px, parent.width - 2 * Theme.pad);
+                    height: self.preferred-height;
+                    spacing: 12px;
+                    Text {
+                        text: AppState.hero.title;
+                        color: Theme.text;
+                        font-size: 46px;
+                        font-weight: 800;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: AppState.hero.meta;
+                        color: Theme.muted;
+                        font-size: 15px;
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        padding-top: 8px;
+                        Button {
+                            text: "Přehrát";
+                            icon: @image-url("icons/play.svg");
+                            has-icon: true;
+                            clicked => { AppState.open(AppState.hero.id); }
+                        }
+                        Button {
+                            text: AppState.hero.in-watchlist ? "V oblíbených" : "Oblíbené";
+                            icon: AppState.hero.in-watchlist ? @image-url("icons/bookmark.svg") : @image-url("icons/bookmark-border.svg");
+                            has-icon: true;
+                            primary: false;
+                            clicked => { AppState.toggle-hero-watchlist(); }
+                        }
+                    }
+                }
+            }
+
+            if AppState.continue-items.length > 0: Shelf {
+                title: "Pokračovat ve sledování";
+                item-width: 300px;
+                item-height: 219px;
+                count: AppState.continue-items.length;
+                for c in AppState.continue-items: ContinueCard {
+                    item: c;
+                    clicked => { AppState.open(c.id); }
+                }
+            }
+
+            for row in AppState.rows: Shelf {
+                title: row.title;
+                item-width: 160px;
+                item-height: 292px;
+                count: row.cards.length;
+                for card in row.cards: PosterCard {
+                    card: card;
+                    clicked => { AppState.open(card.id); }
+                }
+            }
+
+            if AppState.home-error != "": Text {
+                text: AppState.home-error;
+                color: Theme.muted;
+                font-size: 15px;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    if AppState.home-loading && AppState.rows.length == 0: Spinner {
+        y: root.hero-height + 60px;
+    }
+}

@@ -1,0 +1,351 @@
+import { Theme, Images, Card, ContinueItem } from "state.slint";
+
+export component Icon inherits Image {
+    in property <string> name;
+    width: 22px;
+    height: 22px;
+    colorize: Theme.text;
+}
+
+// Tlačítko: plné (accent) nebo obrysové.
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <bool> primary: true;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 44px;
+    min-width: layout.min-width;
+    border-radius: 22px;
+    background: !root.enabled ? Theme.surface-higher
+        : root.primary ? (touch.has-hover ? Theme.accent.brighter(10%) : Theme.accent)
+        : (touch.has-hover ? #ffffff1f : transparent);
+    border-width: root.primary ? 0px : 1px;
+    border-color: #ffffff40;
+    opacity: root.enabled ? 1 : 0.6;
+    animate background { duration: 120ms; }
+    layout := HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 22px;
+        spacing: 8px;
+        alignment: center;
+        if root.has-icon: Image {
+            source: root.icon;
+            colorize: Theme.text;
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 44px;
+    in property <length> icon-size: 24px;
+    in property <brush> base: #00000073;
+    callback clicked();
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: touch.has-hover ? #ffffff2e : root.base;
+    animate background { duration: 120ms; }
+    Image {
+        source: root.icon;
+        colorize: Theme.text;
+        width: root.icon-size;
+        height: root.icon-size;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 34px;
+    min-width: label.preferred-width + 32px;
+    border-radius: 10px;
+    background: root.selected ? Theme.accent-dim : (touch.has-hover ? #ffffff14 : #00000059);
+    border-width: root.selected ? 0px : 1px;
+    border-color: #ffffff3d;
+    label := Text {
+        text: root.text;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: root.selected ? 700 : 500;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Plakát s názvem pod ním.
+export component PosterCard inherits Rectangle {
+    in property <Card> card;
+    callback clicked();
+    width: 160px;
+    height: 240px + 52px;
+    VerticalLayout {
+        spacing: 8px;
+        Rectangle {
+            height: 240px;
+            border-radius: 10px;
+            clip: true;
+            background: Theme.surface-high;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: Images.poster(root.card.poster, Images.epoch);
+                image-fit: cover;
+            }
+            Rectangle {
+                background: touch.has-hover ? #ffffff1a : transparent;
+                border-radius: 10px;
+                border-width: touch.has-hover ? 2px : 0px;
+                border-color: Theme.accent;
+                animate background { duration: 120ms; }
+            }
+        }
+        Text {
+            text: root.card.title;
+            color: Theme.text;
+            font-size: 14px;
+            overflow: elide;
+        }
+        Text {
+            text: root.card.subtitle;
+            color: Theme.muted;
+            font-size: 12px;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Rozkoukaný titul: široká karta s průběhem.
+export component ContinueCard inherits Rectangle {
+    in property <ContinueItem> item;
+    callback clicked();
+    width: 300px;
+    height: 169px + 50px;
+    VerticalLayout {
+        spacing: 8px;
+        Rectangle {
+            height: 169px;
+            border-radius: 10px;
+            clip: true;
+            background: Theme.surface-high;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: Images.backdrop(root.item.image, Images.epoch);
+                image-fit: cover;
+            }
+            Rectangle {
+                background: @linear-gradient(180deg, transparent 50%, #000000b3 100%);
+            }
+            Rectangle {
+                width: 52px;
+                height: 52px;
+                border-radius: 26px;
+                background: touch.has-hover ? Theme.accent : #0000008c;
+                animate background { duration: 120ms; }
+                Image {
+                    source: @image-url("icons/play.svg");
+                    colorize: Theme.text;
+                    width: 28px;
+                    height: 28px;
+                }
+            }
+            if root.item.progress > 0: Rectangle {
+                y: parent.height - 4px;
+                height: 4px;
+                background: #ffffff40;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.item.progress, 0, 1);
+                    background: Theme.accent;
+                }
+            }
+        }
+        Text {
+            text: root.item.title;
+            color: Theme.text;
+            font-size: 14px;
+            overflow: elide;
+        }
+        Text {
+            text: root.item.caption;
+            color: Theme.muted;
+            font-size: 12px;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Vodorovná řada s nadpisem a šipkami pro posun.
+export component Shelf inherits Rectangle {
+    in property <string> title;
+    in property <length> item-width;
+    in property <length> item-height;
+    in property <int> count;
+    in property <length> gap: 16px;
+    height: 44px + root.item-height + 8px;
+    property <length> content-width: root.count * (root.item-width + root.gap) - root.gap + 2 * Theme.pad;
+    property <length> max-x: max(0px, root.content-width - root.width);
+
+    Text {
+        x: Theme.pad;
+        y: 6px;
+        text: root.title;
+        color: Theme.text;
+        font-size: 20px;
+        font-weight: 700;
+    }
+    flick := Flickable {
+        y: 44px;
+        height: root.item-height + 8px;
+        content-width: root.content-width;
+        content-height: self.height;
+        interactive: true;
+        animate content-x { duration: 350ms; easing: ease-out; }
+        HorizontalLayout {
+            padding-left: Theme.pad;
+            padding-right: Theme.pad;
+            spacing: root.gap;
+            alignment: start;
+            @children
+        }
+    }
+    if flick.content-x < 0: IconButton {
+        x: 8px;
+        y: 44px + (root.item-height - self.height) / 2 - 20px;
+        icon: @image-url("icons/chevron-left.svg");
+        size: 48px;
+        icon-size: 32px;
+        base: #000000b3;
+        clicked => {
+            flick.content-x = min(0px, flick.content-x + root.width * 0.8);
+        }
+    }
+    if -flick.content-x < root.max-x: IconButton {
+        x: root.width - self.width - 8px;
+        y: 44px + (root.item-height - self.height) / 2 - 20px;
+        icon: @image-url("icons/chevron-right.svg");
+        size: 48px;
+        icon-size: 32px;
+        base: #000000b3;
+        clicked => {
+            flick.content-x = max(-root.max-x, flick.content-x - root.width * 0.8);
+        }
+    }
+}
+
+export component Spinner inherits Rectangle {
+    width: 40px;
+    height: 40px;
+    property <duration> t: animation-tick();
+    Path {
+        width: 100%;
+        height: 100%;
+        stroke: Theme.accent;
+        stroke-width: 4px;
+        viewbox-width: 40;
+        viewbox-height: 40;
+        // čtvrt kruhu, otáčí se
+        MoveTo { x: 20 + 16 * cos(root.t / 1ms * 0.36deg); y: 20 + 16 * sin(root.t / 1ms * 0.36deg); }
+        ArcTo {
+            x: 20 + 16 * cos(root.t / 1ms * 0.36deg + 270deg);
+            y: 20 + 16 * sin(root.t / 1ms * 0.36deg + 270deg);
+            radius-x: 16;
+            radius-y: 16;
+            large-arc: true;
+            sweep: true;
+        }
+    }
+}
+
+// Přepínač zapnuto/vypnuto.
+export component Toggle inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    width: 48px;
+    height: 28px;
+    border-radius: 14px;
+    background: root.checked ? Theme.accent : Theme.surface-higher;
+    border-width: root.checked ? 0px : 1px;
+    border-color: #ffffff40;
+    opacity: root.enabled ? 1 : 0.4;
+    animate background { duration: 150ms; }
+    knob := Rectangle {
+        width: 20px;
+        height: 20px;
+        y: 4px;
+        x: root.checked ? root.width - self.width - 4px : 4px;
+        border-radius: 10px;
+        background: Theme.text;
+        animate x { duration: 150ms; easing: ease-out; }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+// Textové pole (přihlášení).
+export component Field inherits Rectangle {
+    in property <string> placeholder;
+    in property <bool> password: false;
+    in-out property <string> text;
+    callback accepted();
+    height: 46px;
+    border-radius: 10px;
+    background: Theme.surface-higher;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : #ffffff26;
+    input := TextInput {
+        x: 14px;
+        width: parent.width - 28px;
+        height: parent.height;
+        vertical-alignment: center;
+        color: Theme.text;
+        font-size: 15px;
+        single-line: true;
+        input-type: root.password ? InputType.password : InputType.text;
+        text <=> root.text;
+        accepted => { root.accepted(); }
+    }
+    if root.text == "": Text {
+        x: 14px;
+        text: root.placeholder;
+        color: Theme.muted;
+        font-size: 15px;
+    }
+}

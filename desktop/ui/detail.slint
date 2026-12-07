@@ -1,0 +1,387 @@
+import { Theme, AppState, Images } from "state.slint";
+import { Button, IconButton, Chip, Spinner } from "widgets.slint";
+
+component EpisodeRow inherits Rectangle {
+    in property <image> still;
+    in property <string> title;
+    in property <string> date;
+    in property <float> progress;
+    in property <bool> finished;
+    callback clicked();
+    height: 104px;
+    border-radius: 12px;
+    background: touch.has-hover ? Theme.surface-high : transparent;
+    animate background { duration: 120ms; }
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 14px;
+        Rectangle {
+            width: 156px;
+            border-radius: 8px;
+            clip: true;
+            background: Theme.surface-higher;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.still;
+                image-fit: cover;
+            }
+            if root.progress > 0 && !root.finished: Rectangle {
+                y: parent.height - 3px;
+                height: 3px;
+                background: #ffffff40;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.progress, 0, 1);
+                    background: Theme.accent;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 600;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            Text {
+                text: root.date;
+                color: Theme.muted;
+                font-size: 12px;
+            }
+        }
+        if root.finished: Image {
+            source: @image-url("icons/check-circle.svg");
+            colorize: Theme.accent;
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Výběr zdroje (panel zprava).
+component StreamsPanel inherits Rectangle {
+    background: #000000a6;
+    TouchArea {
+        clicked => { AppState.close-streams(); }
+    }
+    panel := Rectangle {
+        x: parent.width - self.width;
+        width: min(560px, parent.width);
+        background: Theme.surface;
+        // spolkne kliknutí, ať panel nezavře
+        TouchArea { }
+        VerticalLayout {
+            padding: 24px;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    Text {
+                        text: AppState.streams-title;
+                        color: Theme.text;
+                        font-size: 20px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: AppState.streams-loading ? "Hledám zdroje…" : "\{AppState.streams.length} zdrojů";
+                        color: Theme.muted;
+                        font-size: 13px;
+                    }
+                }
+                IconButton {
+                    icon: @image-url("icons/close.svg");
+                    size: 40px;
+                    base: transparent;
+                    clicked => { AppState.close-streams(); }
+                }
+            }
+            if AppState.streams-error != "": Rectangle {
+                height: err.preferred-height + 20px;
+                border-radius: 10px;
+                background: #E5484D26;
+                err := Text {
+                    width: parent.width - 24px;
+                    text: AppState.streams-error;
+                    color: #ffb4b6;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+            Flickable {
+                content-height: list.preferred-height;
+                list := VerticalLayout {
+                    spacing: 4px;
+                    for s in AppState.streams: Rectangle {
+                        height: 84px;
+                        border-radius: 10px;
+                        background: row-touch.has-hover ? Theme.surface-higher : Theme.surface-high;
+                        opacity: s.suspicious ? 0.55 : 1;
+                        HorizontalLayout {
+                            padding: 12px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                spacing: 3px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    alignment: start;
+                                    Text {
+                                        text: s.quality;
+                                        color: Theme.text;
+                                        font-size: 13px;
+                                        font-weight: 700;
+                                    }
+                                    Text {
+                                        text: s.provider;
+                                        color: Theme.muted;
+                                        font-size: 13px;
+                                    }
+                                    Text {
+                                        text: s.size;
+                                        color: Theme.muted;
+                                        font-size: 13px;
+                                    }
+                                }
+                                Text {
+                                    text: s.lang;
+                                    color: Theme.text;
+                                    font-size: 15px;
+                                }
+                                Text {
+                                    text: s.filename;
+                                    color: Theme.muted;
+                                    font-size: 12px;
+                                    overflow: elide;
+                                }
+                            }
+                            if AppState.resolving == s.index: Spinner {
+                                width: 28px;
+                                height: 28px;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            if AppState.resolving != s.index: Image {
+                                source: @image-url("icons/play.svg");
+                                colorize: Theme.accent;
+                                width: 28px;
+                                height: 28px;
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+                        row-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            enabled: AppState.resolving < 0;
+                            clicked => { AppState.pick-stream(s.index); }
+                        }
+                    }
+                }
+            }
+            if AppState.streams-loading && AppState.streams.length == 0: Spinner { }
+        }
+    }
+}
+
+export component DetailPage inherits Rectangle {
+    background: Theme.bg;
+    property <length> header-height: max(480px, root.height * 0.74);
+    property <int> ep-cols: root.width > 1500px ? 3 : (root.width > 900px ? 2 : 1);
+    property <length> ep-w: (root.width - 2 * Theme.pad - (root.ep-cols - 1) * 16px) / root.ep-cols;
+    property <length> ep-h: 104px;
+    property <length> ep-gap: 8px;
+
+    Flickable {
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            padding-bottom: 48px;
+            spacing: 16px;
+
+            // Hlavička: pozadí přes skoro celou obrazovku, vlevo logo, údaje, tlačítka.
+            Rectangle {
+                height: root.header-height;
+                clip: true;
+                Image {
+                    width: 100%;
+                    height: parent.height - 2px;
+                    source: Images.backdrop(AppState.detail.backdrop, Images.epoch);
+                    image-fit: cover;
+                    horizontal-alignment: right;
+                    vertical-alignment: top;
+                }
+                Rectangle {
+                    background: @linear-gradient(90deg, #0B0A0D 0%, #0B0A0Dd9 38%, transparent 72%);
+                }
+                Rectangle {
+                    background: @linear-gradient(180deg, #00000059 0%, transparent 22%, transparent 70%, #0B0A0D 97%);
+                }
+                info := VerticalLayout {
+                    x: Theme.pad;
+                    y: parent.height - self.preferred-height - 24px;
+                    width: min(560px, parent.width - 2 * Theme.pad);
+                    height: self.preferred-height;
+                    spacing: 10px;
+                    property <image> logo: Images.backdrop(AppState.detail.logo, Images.epoch);
+                    property <bool> has-logo: AppState.detail.logo != "" && self.logo.width > 0;
+                    if info.has-logo: Image {
+                        source: info.logo;
+                        height: 120px;
+                        width: min(400px, self.height * info.logo.width / max(1, info.logo.height));
+                        image-fit: contain;
+                        horizontal-alignment: left;
+                    }
+                    if info.has-logo && AppState.detail.title != AppState.detail.original: Text {
+                        text: AppState.detail.title;
+                        color: Theme.text;
+                        font-size: 18px;
+                        font-weight: 600;
+                    }
+                    if !info.has-logo: Text {
+                        text: AppState.detail.title;
+                        color: Theme.text;
+                        font-size: 44px;
+                        font-weight: 800;
+                        wrap: word-wrap;
+                    }
+                    if !info.has-logo && AppState.detail.title != AppState.detail.original: Text {
+                        text: AppState.detail.original;
+                        color: Theme.muted;
+                        font-size: 16px;
+                    }
+                    Text {
+                        text: AppState.detail.meta;
+                        color: Theme.muted;
+                        font-size: 14px;
+                    }
+                    if AppState.detail.genres != "": Text {
+                        text: AppState.detail.genres;
+                        color: Theme.accent;
+                        font-size: 13px;
+                        font-weight: 600;
+                    }
+                    if AppState.detail.overview != "": Rectangle {
+                        height: min(overview.preferred-height, 6 * 24px);
+                        clip: true;
+                        overview := Text {
+                            y: 0;
+                            width: parent.width;
+                            text: AppState.detail.overview;
+                            color: Theme.text;
+                            font-size: 16px;
+                            wrap: word-wrap;
+                            vertical-alignment: top;
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-top: 10px;
+                        spacing: 12px;
+                        alignment: start;
+                        Button {
+                            text: AppState.detail.play-label;
+                            icon: @image-url("icons/play.svg");
+                            has-icon: true;
+                            enabled: AppState.detail.can-play;
+                            clicked => { AppState.play-main(); }
+                        }
+                        Button {
+                            text: AppState.detail.in-watchlist ? "V oblíbených" : "Oblíbené";
+                            icon: AppState.detail.in-watchlist ? @image-url("icons/bookmark.svg") : @image-url("icons/bookmark-border.svg");
+                            has-icon: true;
+                            primary: false;
+                            clicked => { AppState.toggle-watchlist(); }
+                        }
+                    }
+                }
+            }
+
+            // Sezóny a díly.
+            if AppState.detail.is-series && AppState.seasons.length > 0: Flickable {
+                height: 40px;
+                content-width: seasons.preferred-width;
+                seasons := HorizontalLayout {
+                    padding-left: Theme.pad;
+                    padding-right: Theme.pad;
+                    spacing: 8px;
+                    alignment: start;
+                    for s in AppState.seasons: Chip {
+                        text: "Sezóna \{s}";
+                        selected: s == AppState.season;
+                        clicked => { AppState.select-season(s); }
+                    }
+                }
+            }
+            if AppState.detail.is-series: Rectangle {
+                height: ceil(AppState.episodes.length / root.ep-cols) * (root.ep-h + root.ep-gap);
+                for e[i] in AppState.episodes: EpisodeRow {
+                    x: Theme.pad + mod(i, root.ep-cols) * (root.ep-w + 16px) - 8px;
+                    y: floor(i / root.ep-cols) * (root.ep-h + root.ep-gap);
+                    width: root.ep-w;
+                    still: Images.thumb(e.still, Images.epoch);
+                    title: e.title;
+                    date: e.date;
+                    progress: e.progress;
+                    finished: e.finished;
+                    clicked => { AppState.play-episode(e.season, e.episode); }
+                }
+            }
+
+            // Podrobnosti.
+            if AppState.facts.length > 0: VerticalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                padding-top: 12px;
+                spacing: 14px;
+                Rectangle {
+                    height: 1px;
+                    background: #ffffff1f;
+                }
+                Text {
+                    text: "Podrobnosti";
+                    color: Theme.text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                HorizontalLayout {
+                    spacing: 32px;
+                    alignment: start;
+                    for f in AppState.facts: VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: f.label;
+                            color: Theme.muted;
+                            font-size: 12px;
+                        }
+                        Text {
+                            text: f.value;
+                            color: Theme.text;
+                            font-size: 15px;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    IconButton {
+        x: 20px;
+        y: 20px;
+        icon: @image-url("icons/back.svg");
+        clicked => { AppState.back(); }
+    }
+
+    if AppState.detail-loading: Spinner { }
+    if AppState.detail-error != "": Text {
+        text: AppState.detail-error;
+        color: Theme.muted;
+        font-size: 16px;
+    }
+
+    if AppState.streams-open: StreamsPanel { }
+}

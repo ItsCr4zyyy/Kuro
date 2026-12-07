@@ -7,6 +7,7 @@ import androidx.core.content.FileProvider
 import app.kuro.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -20,7 +21,13 @@ data class Release(val version: String, val notes: String, val apkUrl: String, v
  * klepnutí v nastavení (jediný dotaz na GitHub, bez přihlášení).
  */
 object Updater {
-    private const val LATEST = "https://api.github.com/repos/ItsCr4zyyy/Kuro/releases/latest"
+    /**
+     * Seznam vydání, ne `releases/latest`: ve stejném repozitáři jsou i vydání
+     * pro počítač (`desktop-v…`), ta se tu musí přeskočit. Android bere jen
+     * tagy `v1.2.3`, které nejsou koncept ani pre-release.
+     */
+    private const val RELEASES = "https://api.github.com/repos/ItsCr4zyyy/Kuro/releases?per_page=30"
+    private val ANDROID_TAG = Regex("""^v\d+(\.\d+)*$""")
 
     /** APK pro procesor telefonu; `kuro.apk` = arm64 (skoro všechny telefony). */
     private fun assetName(): String = when (Build.SUPPORTED_ABIS.firstOrNull()) {
@@ -31,18 +38,19 @@ object Updater {
 
     /** Novější verze, nebo null, když je aplikace aktuální. */
     suspend fun check(): Release? = withContext(Dispatchers.IO) {
-        val conn = (URL(LATEST).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(RELEASES).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 15_000
             setRequestProperty("Accept", "application/vnd.github+json")
         }
-        val json = try {
+        val list = try {
             if (conn.responseCode == 404) error("Na GitHubu zatím není žádné vydání.")
             if (conn.responseCode != 200) error("GitHub neodpověděl (HTTP ${conn.responseCode}).")
-            JSONObject(conn.inputStream.use { it.readBytes().decodeToString() })
+            JSONArray(conn.inputStream.use { it.readBytes().decodeToString() })
         } finally {
             conn.disconnect()
         }
+        val json = newestAndroid(list) ?: error("Na GitHubu zatím není žádné vydání.")
         val version = json.optString("tag_name").removePrefix("v")
         if (!isNewer(version, BuildConfig.VERSION_NAME)) return@withContext null
         val assets = json.optJSONArray("assets") ?: error("Vydání $version nemá APK.")
@@ -57,6 +65,14 @@ object Updater {
             sizeBytes = asset.optLong("size"),
         )
     }
+
+    /** Nejvyšší vydání pro Android (podle verze, ne podle data). */
+    fun newestAndroid(list: JSONArray): JSONObject? =
+        (0 until list.length()).map { list.getJSONObject(it) }
+            .filter { !it.optBoolean("draft") && !it.optBoolean("prerelease") && ANDROID_TAG.matches(it.optString("tag_name")) }
+            .fold(null as JSONObject?) { best, r ->
+                if (best == null || isNewer(r.optString("tag_name").removePrefix("v"), best.optString("tag_name").removePrefix("v"))) r else best
+            }
 
     /** "1.0.10" > "1.0.9"; neznámý formát se bere jako nenovější. */
     fun isNewer(candidate: String, current: String): Boolean {

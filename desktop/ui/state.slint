@@ -1,0 +1,209 @@
+// Barvy a stav aplikace sdílený s Rustem (main.rs plní, obrazovky čtou).
+
+export global Theme {
+    out property <color> bg: #0B0A0D;
+    out property <color> surface: #141217;
+    out property <color> surface-high: #1D1A21;
+    out property <color> surface-higher: #29252E;
+    out property <color> accent: #E5484D;
+    out property <color> accent-dim: #8C2A2E;
+    out property <color> text: #F2EFF4;
+    out property <color> muted: #A19BA8;
+    out property <length> pad: 40px;
+}
+
+export struct Card {
+    id: int,
+    title: string,
+    subtitle: string,
+    poster: string,
+    backdrop: string,
+}
+
+export struct CardRow {
+    title: string,
+    cards: [Card],
+}
+
+export struct ContinueItem {
+    id: int,
+    title: string,
+    caption: string,
+    image: string,
+    progress: float,
+}
+
+export struct Hero {
+    valid: bool,
+    id: int,
+    title: string,
+    meta: string,
+    backdrop: string,
+    in-watchlist: bool,
+}
+
+export struct DetailData {
+    id: int,
+    title: string,
+    original: string,
+    meta: string,
+    genres: string,
+    overview: string,
+    backdrop: string,
+    logo: string,
+    is-series: bool,
+    in-watchlist: bool,
+    play-label: string,
+    can-play: bool,
+}
+
+export struct EpisodeItem {
+    season: int,
+    episode: int,
+    title: string,
+    date: string,
+    still: string,
+    progress: float,
+    finished: bool,
+}
+
+export struct Fact {
+    label: string,
+    value: string,
+}
+
+export struct StreamItem {
+    index: int,
+    quality: string,
+    provider: string,
+    lang: string,
+    filename: string,
+    size: string,
+    suspicious: bool,
+}
+
+export struct TrackItem {
+    id: int,
+    label: string,
+    selected: bool,
+}
+
+export enum Page { home, search, detail, player, settings }
+
+export global AppState {
+    in-out property <Page> page: Page.home;
+    in property <string> version;
+    // Stránka je odrolovaná → horní lišta dostane pozadí.
+    in-out property <bool> nav-solid;
+
+    // --- domů ---
+    in property <Hero> hero;
+    in property <[ContinueItem]> continue-items;
+    in property <[CardRow]> rows;
+    in property <bool> home-loading;
+    in property <string> home-error;
+    callback open(int);
+    callback reload-home();
+    callback toggle-hero-watchlist();
+    callback go-home();
+    callback go-search();
+    callback go-settings();
+
+    // --- hledání ---
+    in-out property <string> query;
+    in property <[Card]> results;
+    in property <bool> searching;
+    in property <string> search-message;
+    callback search-edited(string);
+    callback search-submit(string);
+
+    // --- detail ---
+    in property <DetailData> detail;
+    in property <bool> detail-loading;
+    in property <string> detail-error;
+    in property <[int]> seasons;
+    in property <int> season;
+    in property <[EpisodeItem]> episodes;
+    in property <[Fact]> facts;
+    callback select-season(int);
+    callback play-main();
+    callback play-episode(int, int);
+    callback toggle-watchlist();
+    callback back();
+
+    // --- výběr zdroje ---
+    in-out property <bool> streams-open;
+    in property <string> streams-title;
+    in property <[StreamItem]> streams;
+    in property <bool> streams-loading;
+    in property <string> streams-error;
+    in property <int> resolving: -1;
+    callback pick-stream(int);
+    callback close-streams();
+
+    // --- přehrávač ---
+    in property <bool> mpv-available;
+    in property <string> mpv-error;
+    in property <string> player-title;
+    in property <string> player-subtitle;
+    in property <float> position;
+    in property <float> duration;
+    in property <bool> paused;
+    in property <bool> buffering: true;
+    in property <string> player-error;
+    in property <bool> fullscreen;
+    in property <[TrackItem]> audio-tracks;
+    in property <[TrackItem]> sub-tracks;
+    in property <bool> sub-off: true;
+    callback toggle-pause();
+    callback seek(float);
+    callback seek-by(float);
+    callback close-player();
+    callback toggle-fullscreen();
+    callback select-audio(int);
+    callback select-sub(int);
+
+    // --- nastavení ---
+    in property <bool> prov-webshare;
+    in property <bool> prov-prehrajto;
+    in property <bool> prov-hellspy;
+    in property <bool> no-provider;
+    in property <bool> ws-logged-in;
+    in property <string> ws-note;
+    in property <bool> ws-busy;
+    in property <string> ws-error;
+    callback set-provider(int, bool);
+    callback ws-login(string, string);
+    callback ws-logout();
+    in property <bool> show-movies;
+    in property <bool> show-series;
+    in property <bool> show-anime;
+    callback set-content(int, bool);
+    in property <int> max-titles;
+    in property <bool> cleaning;
+    in property <string> clean-result;
+    callback set-max-titles(int);
+    callback clean-memory();
+    in property <string> backup-result;
+    callback backup-export();
+    callback backup-import();
+    in property <bool> update-busy;
+    in property <string> update-version;
+    in property <string> update-notes;
+    in property <string> update-size;
+    in property <float> update-progress;
+    in property <bool> update-done;
+    in property <string> update-message;
+    callback update-check();
+    callback update-install();
+    callback update-open-page();
+    callback update-restart();
+}
+
+// Obrázky z internetu: Rust je stáhne a zvýší `epoch`, tím se vazby přepočítají.
+export global Images {
+    in-out property <int> epoch;
+    pure callback poster(string, int) -> image;
+    pure callback backdrop(string, int) -> image;
+    pure callback thumb(string, int) -> image;
+}

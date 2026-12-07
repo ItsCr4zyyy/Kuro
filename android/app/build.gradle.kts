@@ -29,8 +29,8 @@ android {
         applicationId = "app.kuro"
         minSdk = 26
         targetSdk = 36
-        versionCode = 105
-        versionName = "1.0.5"
+        versionCode = 106
+        versionName = "1.0.6"
     }
 
     splits {
@@ -126,6 +126,8 @@ val uniffiBindings by tasks.registering(Exec::class) {
 tasks.named("preBuild") { dependsOn(cargoNdk, uniffiBindings) }
 
 dependencies {
+    testImplementation(libs.junit)
+    testImplementation(libs.org.json)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

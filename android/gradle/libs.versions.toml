@@ -13,6 +13,9 @@ coil = "3.5.0"
 coroutines = "1.11.0"
 # UniFFI Kotlin bindingy volají Rust přes JNA.
 jna = "5.17.0"
+junit = "4.13.2"
+# Skutečné org.json pro JVM testy (android.jar má jen prázdné stuby).
+orgJson = "20250517"
 # libmpv + FFmpeg pro Android (MIT, github.com/abdallahmehiz/mpv-android).
 mpv = "0.2.2"
 # Google Cast (Chromecast / Google TV) — výchozí přijímač Googlu.
@@ -24,6 +27,8 @@ androidxMedia = "1.7.1"
 haze = "1.7.2"
 
 [libraries]
+junit = { module = "junit:junit", version.ref = "junit" }
+org-json = { module = "org.json:json", version.ref = "orgJson" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }

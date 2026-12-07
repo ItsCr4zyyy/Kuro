@@ -1,0 +1,322 @@
+import { Theme, AppState, TrackItem } from "state.slint";
+import { IconButton, Spinner } from "widgets.slint";
+
+component TrackRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    height: 40px;
+    border-radius: 8px;
+    background: touch.has-hover ? #ffffff14 : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Text {
+            text: root.label;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: root.selected ? 700 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.selected: Image {
+            source: @image-url("icons/check.svg");
+            colorize: Theme.accent;
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TrackList inherits VerticalLayout {
+    in property <string> title;
+    in property <[TrackItem]> tracks;
+    in property <bool> allow-off;
+    in property <bool> off-selected;
+    callback pick(int);
+    spacing: 2px;
+    Text {
+        text: root.title;
+        color: Theme.accent;
+        font-size: 13px;
+        font-weight: 700;
+        height: 32px;
+        vertical-alignment: center;
+    }
+    if root.allow-off: TrackRow {
+        label: "Vypnuto";
+        selected: root.off-selected;
+        clicked => { root.pick(-1); }
+    }
+    for t in root.tracks: TrackRow {
+        label: t.label;
+        selected: t.selected;
+        clicked => { root.pick(t.id); }
+    }
+    if root.tracks.length == 0 && !root.allow-off: Text {
+        text: "Žádná stopa";
+        color: Theme.muted;
+        font-size: 14px;
+    }
+}
+
+export component PlayerPage inherits Rectangle {
+    // "1:02:03" / "4:05"
+    pure function fmt(sec: float) -> string {
+        if sec < 0 { return "0:00"; }
+        let s = floor(sec);
+        let h = floor(s / 3600);
+        let m = floor(mod(s, 3600) / 60);
+        let r = mod(s, 60);
+        let rs = r < 10 ? "0\{r}" : "\{r}";
+        if h > 0 {
+            let ms = m < 10 ? "0\{m}" : "\{m}";
+            return "\{h}:\{ms}:\{rs}";
+        }
+        return "\{m}:\{rs}";
+    }
+
+    // Žádné pozadí: video kreslí mpv pod tuhle stránku.
+    background: transparent;
+    property <bool> controls: true;
+    property <bool> tracks-open: false;
+    property <bool> scrubbing: false;
+    property <float> scrub-pos;
+    property <float> shown-pos: root.scrubbing ? root.scrub-pos : AppState.position;
+
+    // Po 3 s bez pohybu myši se ovládání schová (ne při pauze).
+    hide-timer := Timer {
+        interval: 3s;
+        running: root.controls && !AppState.paused && !root.tracks-open && !root.scrubbing;
+        triggered => { root.controls = false; }
+    }
+
+    function poke() {
+        root.controls = true;
+        hide-timer.restart();
+    }
+
+    fs := FocusScope {
+        key-pressed(e) => {
+            root.poke();
+            if e.text == " " || e.text == "k" { AppState.toggle-pause(); return accept; }
+            if e.text == Key.LeftArrow { AppState.seek-by(-10); return accept; }
+            if e.text == Key.RightArrow { AppState.seek-by(10); return accept; }
+            if e.text == Key.UpArrow { AppState.seek-by(60); return accept; }
+            if e.text == Key.DownArrow { AppState.seek-by(-60); return accept; }
+            if e.text == "f" || e.text == Key.F11 { AppState.toggle-fullscreen(); return accept; }
+            if e.text == Key.Escape {
+                if AppState.fullscreen { AppState.toggle-fullscreen(); } else { AppState.close-player(); }
+                return accept;
+            }
+            reject
+        }
+    }
+    init => { fs.focus(); }
+
+    // Celá plocha: pohyb myši ukáže ovládání, klik = pauza, dvojklik = celá obrazovka.
+    area := TouchArea {
+        mouse-cursor: root.controls || root.tracks-open ? default : none;
+        changed mouse-x => { root.poke(); }
+        changed mouse-y => { root.poke(); }
+        clicked => {
+            if root.tracks-open { root.tracks-open = false; } else { AppState.toggle-pause(); }
+            fs.focus();
+        }
+        double-clicked => { AppState.toggle-fullscreen(); }
+    }
+
+    if AppState.buffering && AppState.player-error == "": Spinner {
+        width: 56px;
+        height: 56px;
+    }
+
+    if AppState.player-error != "": Rectangle {
+        width: min(520px, root.width - 40px);
+        height: err-col.preferred-height + 40px;
+        border-radius: 14px;
+        background: #000000cc;
+        err-col := VerticalLayout {
+            padding: 20px;
+            spacing: 8px;
+            Text {
+                text: "Video nejde přehrát";
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 700;
+            }
+            Text {
+                text: AppState.player-error;
+                color: Theme.muted;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Horní lišta.
+    Rectangle {
+        y: 0;
+        height: 96px;
+        opacity: root.controls || root.tracks-open ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: 200ms; }
+        background: @linear-gradient(180deg, #000000b3 0%, transparent 100%);
+        HorizontalLayout {
+            padding: 20px;
+            spacing: 14px;
+            alignment: start;
+            IconButton {
+                icon: @image-url("icons/back.svg");
+                clicked => { AppState.close-player(); }
+            }
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: AppState.player-title;
+                    color: Theme.text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                if AppState.player-subtitle != "": Text {
+                    text: AppState.player-subtitle;
+                    color: #ffffffb3;
+                    font-size: 13px;
+                }
+            }
+        }
+    }
+
+    // Spodní lišta.
+    bottom := Rectangle {
+        y: root.height - self.height;
+        height: 130px;
+        opacity: root.controls || root.tracks-open ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: 200ms; }
+        background: @linear-gradient(180deg, transparent 0%, #000000cc 100%);
+
+        // Posuvník.
+        bar := Rectangle {
+            x: 24px;
+            y: 40px;
+            width: parent.width - 48px;
+            height: 24px;
+            property <float> frac: AppState.duration > 0 ? clamp(root.shown-pos / AppState.duration, 0, 1) : 0;
+            Rectangle {
+                height: bar-touch.has-hover || root.scrubbing ? 6px : 4px;
+                border-radius: 3px;
+                background: #ffffff40;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * bar.frac;
+                    border-radius: 3px;
+                    background: Theme.accent;
+                }
+            }
+            Rectangle {
+                x: parent.width * bar.frac - self.width / 2;
+                width: bar-touch.has-hover || root.scrubbing ? 16px : 0px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: Theme.accent;
+                animate width { duration: 100ms; }
+            }
+            bar-touch := TouchArea {
+                mouse-cursor: pointer;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                        root.scrubbing = true;
+                        root.scrub-pos = clamp(self.mouse-x / self.width, 0, 1) * AppState.duration;
+                    }
+                    if e.kind == PointerEventKind.up && root.scrubbing {
+                        root.scrubbing = false;
+                        AppState.seek(root.scrub-pos);
+                    }
+                }
+                moved => {
+                    if root.scrubbing {
+                        root.scrub-pos = clamp(self.mouse-x / self.width, 0, 1) * AppState.duration;
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            x: 20px;
+            y: 74px;
+            width: parent.width - 40px;
+            height: 48px;
+            spacing: 10px;
+            IconButton {
+                icon: @image-url("icons/rewind.svg");
+                base: transparent;
+                clicked => { AppState.seek-by(-10); fs.focus(); }
+            }
+            IconButton {
+                icon: AppState.paused ? @image-url("icons/play.svg") : @image-url("icons/pause.svg");
+                base: transparent;
+                icon-size: 30px;
+                clicked => { AppState.toggle-pause(); fs.focus(); }
+            }
+            IconButton {
+                icon: @image-url("icons/forward.svg");
+                base: transparent;
+                clicked => { AppState.seek-by(10); fs.focus(); }
+            }
+            Text {
+                text: fmt(root.shown-pos) + " / " + fmt(AppState.duration);
+                color: Theme.text;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            IconButton {
+                icon: @image-url("icons/subtitles.svg");
+                base: root.tracks-open ? Theme.accent-dim : transparent;
+                clicked => { root.tracks-open = !root.tracks-open; }
+            }
+            IconButton {
+                icon: AppState.fullscreen ? @image-url("icons/fullscreen-exit.svg") : @image-url("icons/fullscreen.svg");
+                base: transparent;
+                clicked => { AppState.toggle-fullscreen(); fs.focus(); }
+            }
+        }
+    }
+
+    // Zvuk a titulky.
+    if root.tracks-open: Rectangle {
+        x: root.width - self.width - 20px;
+        y: root.height - 140px - self.height;
+        width: 340px;
+        height: min(root.height - 200px, tracks.preferred-height + 24px);
+        border-radius: 14px;
+        background: #141217f2;
+        TouchArea { }
+        Flickable {
+            content-height: tracks.preferred-height + 24px;
+            tracks := VerticalLayout {
+                padding: 12px;
+                spacing: 6px;
+                TrackList {
+                    title: "Zvuk";
+                    tracks: AppState.audio-tracks;
+                    pick(id) => { AppState.select-audio(id); }
+                }
+                TrackList {
+                    title: "Titulky";
+                    tracks: AppState.sub-tracks;
+                    allow-off: true;
+                    off-selected: AppState.sub-off;
+                    pick(id) => { AppState.select-sub(id); }
+                }
+            }
+        }
+    }
+}

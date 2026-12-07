@@ -1,0 +1,73 @@
+import { Theme, AppState } from "state.slint";
+import { PosterCard, Spinner } from "widgets.slint";
+
+export component SearchPage inherits Rectangle {
+    background: Theme.bg;
+    property <length> card-w: 160px;
+    property <length> card-h: 292px;
+    property <length> gap: 20px;
+    property <int> cols: max(2, floor((root.width - 2 * Theme.pad + root.gap) / (root.card-w + root.gap)));
+    property <length> grid-w: root.cols * (root.card-w + root.gap) - root.gap;
+
+    // Hledací pole (pilulka).
+    field := Rectangle {
+        x: Theme.pad;
+        y: 84px;
+        width: min(720px, root.width - 2 * Theme.pad);
+        height: 54px;
+        border-radius: 27px;
+        background: Theme.surface-high;
+        border-width: input.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+        Image {
+            x: 20px;
+            source: @image-url("icons/search.svg");
+            colorize: Theme.muted;
+            width: 24px;
+            height: 24px;
+        }
+        input := TextInput {
+            x: 58px;
+            width: parent.width - 80px;
+            height: parent.height;
+            vertical-alignment: center;
+            color: Theme.text;
+            font-size: 17px;
+            text <=> AppState.query;
+            single-line: true;
+            edited => { AppState.search-edited(self.text); }
+            accepted => { AppState.search-submit(self.text); }
+        }
+        if AppState.query == "": Text {
+            x: 58px;
+            text: "Film, seriál, anime…";
+            color: Theme.muted;
+            font-size: 17px;
+        }
+    }
+
+    init => { input.focus(); }
+
+    Flickable {
+        y: 160px;
+        height: root.height - 160px;
+        content-height: ceil(AppState.results.length / root.cols) * (root.card-h + root.gap) + 40px;
+        for card[i] in AppState.results: PosterCard {
+            x: Theme.pad + mod(i, root.cols) * (root.card-w + root.gap);
+            y: floor(i / root.cols) * (root.card-h + root.gap);
+            card: card;
+            clicked => { AppState.open(card.id); }
+        }
+    }
+
+    if AppState.searching: Spinner {
+        y: 240px;
+    }
+    if !AppState.searching && AppState.results.length == 0: Text {
+        y: 240px;
+        text: AppState.search-message;
+        color: Theme.muted;
+        font-size: 16px;
+        horizontal-alignment: center;
+    }
+}

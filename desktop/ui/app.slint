@@ -1,0 +1,90 @@
+import { Theme, AppState, Images, Page } from "state.slint";
+import { HomePage } from "home.slint";
+import { SearchPage } from "search.slint";
+import { DetailPage } from "detail.slint";
+import { PlayerPage } from "player.slint";
+import { SettingsPage } from "settings.slint";
+
+export { Theme, AppState, Images, Page }
+
+component NavTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 36px;
+    min-width: label.preferred-width + 28px;
+    border-radius: 18px;
+    background: root.selected ? Theme.accent-dim : (touch.has-hover ? #ffffff1a : transparent);
+    animate background { duration: 120ms; }
+    label := Text {
+        text: root.text;
+        color: Theme.text;
+        font-size: 15px;
+        font-weight: root.selected ? 700 : 500;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Kuro";
+    icon: @image-url("icons/kuro.svg");
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 760px;
+    min-height: 520px;
+    background: Theme.bg;
+    default-font-size: 14px;
+
+    if AppState.page == Page.home: HomePage { }
+    if AppState.page == Page.search: SearchPage { }
+    if AppState.page == Page.detail: DetailPage { }
+    if AppState.page == Page.player: PlayerPage { }
+    if AppState.page == Page.settings: SettingsPage { }
+
+    // Horní navigace (domů, hledání, nastavení).
+    if AppState.page == Page.home || AppState.page == Page.search || AppState.page == Page.settings: Rectangle {
+        y: 0;
+        height: 72px;
+        background: AppState.nav-solid ? Theme.bg : @linear-gradient(180deg, #0B0A0De6 0%, transparent 100%);
+        animate background { duration: 150ms; }
+        HorizontalLayout {
+            padding-left: Theme.pad;
+            padding-right: Theme.pad;
+            padding-top: 14px;
+            padding-bottom: 14px;
+            spacing: 10px;
+            alignment: start;
+            Image {
+                source: @image-url("icons/kuro.svg");
+                width: 36px;
+                height: 40px;
+            }
+            Text {
+                text: "Kuro";
+                color: Theme.text;
+                font-size: 22px;
+                font-weight: 800;
+                vertical-alignment: center;
+            }
+            Rectangle { width: 24px; }
+            NavTab {
+                text: "Domů";
+                selected: AppState.page == Page.home;
+                clicked => { AppState.go-home(); }
+            }
+            NavTab {
+                text: "Hledat";
+                selected: AppState.page == Page.search;
+                clicked => { AppState.go-search(); }
+            }
+            NavTab {
+                text: "Nastavení";
+                selected: AppState.page == Page.settings;
+                clicked => { AppState.go-settings(); }
+            }
+        }
+    }
+}

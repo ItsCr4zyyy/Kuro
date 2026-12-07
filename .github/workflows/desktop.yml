@@ -1,0 +1,187 @@
+# Kuro pro počítač (desktop/): build pro Windows, Linux a macOS.
+#
+# Ruční spuštění (Actions → desktop → Run workflow) jen sestaví a otestuje balíčky.
+# Tag `desktop-v0.1.0` navíc zveřejní vydání jako pre-release:
+#  - Android ho nikdy nevezme (bere jen tagy `v1.2.3`, ne pre-release),
+#  - desktop bere jen tagy `desktop-v…`,
+#  - "latest" release na GitHubu zůstává Androidu.
+name: desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["desktop-v*"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: kuro-windows-x64.zip
+          # starší Ubuntu = starší glibc → binárka běží i na starších distribucích
+          - os: ubuntu-22.04
+            asset: kuro-linux-x64.zip
+          # univerzální binárka (Intel i Apple Silicon), od macOS 11
+          - os: macos-14
+            asset: kuro-macos.zip
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verze v tagu odpovídá Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        run: |
+          want="${GITHUB_REF_NAME#desktop-v}"
+          have="$(grep -m1 '^version' desktop/Cargo.toml | cut -d'"' -f2)"
+          [ "$want" = "$have" ] || { echo "Tag $want ≠ Cargo.toml $have"; exit 1; }
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'x86_64-apple-darwin,aarch64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+
+      - name: Linux – knihovny pro build
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxcb-shape0-dev libxcb-xfixes0-dev libwayland-dev
+
+      - name: Build
+        if: runner.os != 'macOS'
+        working-directory: desktop
+        run: cargo build --release
+
+      - name: Build (macOS, Intel + Apple Silicon)
+        if: runner.os == 'macOS'
+        working-directory: desktop
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          cargo build --release --target x86_64-apple-darwin
+          cargo build --release --target aarch64-apple-darwin
+          mkdir -p target/release
+          lipo -create -output target/release/kuro \
+            target/x86_64-apple-darwin/release/kuro target/aarch64-apple-darwin/release/kuro
+
+      - name: Testy
+        if: runner.os != 'macOS'
+        working-directory: desktop
+        run: cargo test --release
+
+      - name: Windows – balíček (s libmpv)
+        if: runner.os == 'Windows'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p pkg/Kuro mpv
+          # obecné x86_64 (ne "-v3", to potřebuje procesor s AVX2)
+          gh release download --repo shinchiro/mpv-winbuild-cmake --pattern 'mpv-dev-x86_64-[0-9]*.7z' --dir mpv
+          7z x -ompv mpv/*.7z libmpv-2.dll
+          cp desktop/target/release/kuro.exe mpv/libmpv-2.dll LICENSE pkg/Kuro/
+          cd pkg && 7z a -tzip "../${{ matrix.asset }}" Kuro
+
+      - name: Linux – balíček
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p pkg/Kuro
+          cp desktop/target/release/kuro desktop/ui/icons/kuro.svg LICENSE pkg/Kuro/
+          cd pkg && zip -r "../${{ matrix.asset }}" Kuro
+
+      - name: macOS – Kuro.app
+        if: runner.os == 'macOS'
+        run: |
+          version="$(grep -m1 '^version' desktop/Cargo.toml | cut -d'"' -f2)"
+          app=pkg/Kuro.app/Contents
+          mkdir -p "$app/MacOS" "$app/Resources"
+          cp desktop/target/release/kuro "$app/MacOS/kuro"
+          cp LICENSE "$app/Resources/"
+          # ikona z loga
+          brew install librsvg >/dev/null
+          set=kuro.iconset; mkdir -p $set
+          for s in 16 32 128 256 512; do
+            rsvg-convert -w $s -h $s desktop/ui/icons/kuro.svg -o $set/icon_${s}x${s}.png
+            rsvg-convert -w $((s*2)) -h $((s*2)) desktop/ui/icons/kuro.svg -o $set/icon_${s}x${s}@2x.png
+          done
+          iconutil -c icns $set -o "$app/Resources/kuro.icns"
+          cat > "$app/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Kuro</string>
+            <key>CFBundleDisplayName</key><string>Kuro</string>
+            <key>CFBundleIdentifier</key><string>app.kuro.desktop</string>
+            <key>CFBundleExecutable</key><string>kuro</string>
+            <key>CFBundleIconFile</key><string>kuro</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          EOF
+          # podpis "ad-hoc" (bez účtu u Applu) — Apple Silicon jinak program nespustí
+          codesign --force --deep --sign - pkg/Kuro.app
+          cd pkg && ditto -c -k --keepParent Kuro.app "../${{ matrix.asset }}"
+
+      - name: Linux – test instalace a spuštění (xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          bash desktop/install/test-linux.sh "${{ matrix.asset }}" --smoke
+
+      - name: macOS – test instalace a spuštění
+        if: runner.os == 'macOS'
+        env:
+          KURO_NONINTERACTIVE: "1"
+        run: |
+          bash desktop/install/macos.sh --zip "${{ matrix.asset }}"
+          app=/Applications/Kuro.app; [ -d "$app" ] || app="$HOME/Applications/Kuro.app"
+          test -x "$app/Contents/MacOS/kuro"
+          lipo -archs "$app/Contents/MacOS/kuro" | grep -q x86_64   # i pro Intel Macy
+          KURO_SMOKE=1 "$app/Contents/MacOS/kuro" | tee smoke.txt
+          grep -q "mpv ok" smoke.txt
+          bash desktop/install/macos.sh --uninstall
+          test ! -e "$app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Kuro pro počítač ${{ github.ref_name }}
+          draft: false
+          prerelease: true
+          make_latest: false
+          body: |
+            Kuro pro počítač (Windows, Linux, macOS). Pro Android je samostatné vydání `v…` – tohle je pre-release, aby se nepletly.
+
+            **Instalace jedním příkazem** (umí i aktualizaci a odinstalaci):
+            - Windows (PowerShell): `irm https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/windows.ps1 | iex`
+            - Linux: `curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/linux.sh | bash`
+            - macOS 11+ (Intel i Apple Silicon): `curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/macos.sh | bash`
+
+            Ručně: `kuro-windows-x64.zip` (mpv je uvnitř), `kuro-linux-x64.zip` a `kuro-macos.zip` (potřebují knihovnu mpv).
+            Návod: https://github.com/ItsCr4zyyy/Kuro/blob/main/docs/desktop.md
+          files: |
+            kuro-windows-x64.zip
+            kuro-linux-x64.zip
+            kuro-macos.zip

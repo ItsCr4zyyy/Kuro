@@ -1,0 +1,34 @@
+[package]
+name = "kuro-desktop"
+description = "Kuro pro Windows, Linux a macOS (Slint + mpv)."
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[[bin]]
+name = "kuro"
+path = "src/main.rs"
+
+[dependencies]
+kuro-ffi = { path = "../core/kuro-ffi" }
+kuro-core = { path = "../core/kuro-core" }
+slint = "1.19"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+libloading = "0.9"
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+# Výběr souboru pro zálohu; na Linuxu přes xdg-portal (bez GTK)
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
