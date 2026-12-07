@@ -64,6 +64,9 @@ struct MpvRenderParam {
 struct MpvOpenglInitParams {
     get_proc_address: Option<unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void>,
     get_proc_address_ctx: *mut c_void,
+    /// Jen v mpv < 0.35 (Ubuntu 22.04 má 0.34). Novější verze pole nečtou,
+    /// starší ano — bez něj by četly náhodnou paměť a spadly.
+    extra_exts: *const c_char,
 }
 
 #[repr(C)]
@@ -447,6 +450,7 @@ impl Mpv {
         let mut init = MpvOpenglInitParams {
             get_proc_address: Some(gpa),
             get_proc_address_ctx: &gpa_ref as *const _ as *mut c_void,
+            extra_exts: ptr::null(),
         };
         let api_type = cstr("opengl");
         let mut advanced: c_int = 1;
