@@ -1,4 +1,4 @@
-﻿# Kuro pro Windows: instalace, aktualizace a odinstalace (bez práv správce).
+# Kuro pro Windows: instalace, aktualizace a odinstalace (bez práv správce).
 #
 #   irm https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/windows.ps1 | iex
 #   odinstalace:  $env:KURO_UNINSTALL=1; irm …/windows.ps1 | iex
@@ -68,4 +68,4 @@ try {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 Say 'Hotovo. Kuro najdeš v nabídce Start.'
-Say 'Aktualizace: v Kuro → Nastavení → Aktualizace (nebo spusť tenhle příkaz znovu).'
+Say 'Aktualizace: v Kuro > Nastavení > Aktualizace (nebo spusť tenhle příkaz znovu).'
