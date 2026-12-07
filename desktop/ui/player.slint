@@ -168,7 +168,10 @@ export component PlayerPage inherits Rectangle {
         visible: self.opacity > 0;
         animate opacity { duration: 200ms; }
         background: @linear-gradient(180deg, #000000b3 0%, transparent 100%);
+        // Výška = šipka + odsazení, ať je název svisle na středu šipky.
         HorizontalLayout {
+            y: 0;
+            height: 44px + 2 * 20px;
             padding: 20px;
             spacing: 14px;
             alignment: start;

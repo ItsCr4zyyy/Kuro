@@ -4,23 +4,30 @@ import { SearchPage } from "search.slint";
 import { DetailPage } from "detail.slint";
 import { PlayerPage } from "player.slint";
 import { SettingsPage } from "settings.slint";
+import { LibraryPage } from "library.slint";
+import { IconButton } from "widgets.slint";
 
 export { Theme, AppState, Images, Page }
 
+// Záložka v horní liště. Pilulka je svisle na středu lišty (stejně jako logo a ozubené kolečko).
 component NavTab inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
     callback clicked();
-    height: 36px;
-    min-width: label.preferred-width + 28px;
-    border-radius: 18px;
-    background: root.selected ? Theme.accent-dim : (touch.has-hover ? #ffffff1a : transparent);
-    animate background { duration: 120ms; }
-    label := Text {
-        text: root.text;
-        color: Theme.text;
-        font-size: 15px;
-        font-weight: root.selected ? 700 : 500;
+    width: label.preferred-width + 28px;
+    horizontal-stretch: 0;
+    pill := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 36px;
+        border-radius: 18px;
+        background: root.selected ? Theme.accent-dim : (touch.has-hover ? #ffffff1a : transparent);
+        animate background { duration: 120ms; }
+        label := Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: root.selected ? 700 : 500;
+        }
     }
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -43,46 +50,71 @@ export component AppWindow inherits Window {
     if AppState.page == Page.detail: DetailPage { }
     if AppState.page == Page.player: PlayerPage { }
     if AppState.page == Page.settings: SettingsPage { }
+    if AppState.page == Page.library: LibraryPage { }
 
-    // Horní navigace (domů, hledání, nastavení).
-    if AppState.page == Page.home || AppState.page == Page.search || AppState.page == Page.settings: Rectangle {
+    // Horní navigace: záložky vlevo, nastavení vpravo.
+    if AppState.page == Page.home || AppState.page == Page.search || AppState.page == Page.settings || AppState.page == Page.library: Rectangle {
         y: 0;
         height: 72px;
         background: AppState.nav-solid ? Theme.bg : @linear-gradient(180deg, #0B0A0De6 0%, transparent 100%);
         animate background { duration: 150ms; }
         HorizontalLayout {
             padding-left: Theme.pad;
-            padding-right: Theme.pad;
+            padding-right: Theme.pad - 4px;
             padding-top: 14px;
             padding-bottom: 14px;
-            spacing: 10px;
-            alignment: start;
-            Image {
-                source: @image-url("icons/kuro.svg");
+            spacing: 6px;
+            Rectangle {
                 width: 36px;
-                height: 40px;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/kuro.svg");
+                    width: 36px;
+                    height: 40px;
+                }
             }
-            Text {
+            if root.width > 1000px: Text {
                 text: "Kuro";
                 color: Theme.text;
                 font-size: 22px;
                 font-weight: 800;
                 vertical-alignment: center;
             }
-            Rectangle { width: 24px; }
+            Rectangle { width: 18px; }
             NavTab {
                 text: "Domů";
-                selected: AppState.page == Page.home;
+                selected: AppState.page == Page.home && AppState.section == 0;
                 clicked => { AppState.go-home(); }
+            }
+            if AppState.show-movies: NavTab {
+                text: "Filmy";
+                selected: AppState.page == Page.home && AppState.section == 1;
+                clicked => { AppState.go-section(1); }
+            }
+            if AppState.show-series: NavTab {
+                text: "Seriály";
+                selected: AppState.page == Page.home && AppState.section == 2;
+                clicked => { AppState.go-section(2); }
+            }
+            if AppState.show-anime: NavTab {
+                text: "Anime";
+                selected: AppState.page == Page.home && AppState.section == 3;
+                clicked => { AppState.go-section(3); }
+            }
+            NavTab {
+                text: "Knihovna";
+                selected: AppState.page == Page.library;
+                clicked => { AppState.go-library(); }
             }
             NavTab {
                 text: "Hledat";
                 selected: AppState.page == Page.search;
                 clicked => { AppState.go-search(); }
             }
-            NavTab {
-                text: "Nastavení";
-                selected: AppState.page == Page.settings;
+            Rectangle { horizontal-stretch: 1; }
+            IconButton {
+                icon: @image-url("icons/settings.svg");
+                base: AppState.page == Page.settings ? Theme.accent-dim : transparent;
                 clicked => { AppState.go-settings(); }
             }
         }

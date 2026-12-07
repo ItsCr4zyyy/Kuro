@@ -1,7 +1,7 @@
 [package]
 name = "kuro-desktop"
 description = "Kuro pro Windows, Linux a macOS (Slint + mpv)."
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false
@@ -13,7 +13,8 @@ path = "src/main.rs"
 [dependencies]
 kuro-ffi = { path = "../core/kuro-ffi" }
 kuro-core = { path = "../core/kuro-core" }
-slint = "1.19"
+# unstable-winit-030: okno do popředí (jedna instance) a kontrola monitorů (uložená pozice okna)
+slint = { version = "1.19", features = ["unstable-winit-030"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }

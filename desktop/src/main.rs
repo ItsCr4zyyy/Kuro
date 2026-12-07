@@ -3,9 +3,11 @@
 
 mod format;
 mod images;
+mod instance;
 mod mpv;
 mod settings;
 mod update;
+mod window_state;
 
 use std::cell::{Cell, RefCell};
 use std::future::Future;
@@ -64,6 +66,13 @@ struct App {
     settings: RefCell<settings::Settings>,
     data_dir: PathBuf,
     pending_update: RefCell<Option<update::Release>>,
+    /// Záložka domovské stránky (SECTION_…).
+    section: Cell<i32>,
+    /// Načtené řady pro záložky (do změny nastavení obsahu).
+    home_cache: RefCell<std::collections::HashMap<i32, Rows>>,
+    home_gen: Cell<u64>,
+    /// Stav okna před celou obrazovkou (ukládá se místo ní).
+    fullscreen_from: Cell<Option<window_state::WindowState>>,
 }
 
 thread_local! {
@@ -123,48 +132,152 @@ enum RowSrc {
     Anime(AnimeCatalog),
 }
 
-const ROWS: &[(&str, RowSrc)] = &[
-    ("Populární filmy", RowSrc::Catalog(MediaKind::Movie, Catalog::Popular)),
-    ("Populární seriály", RowSrc::Catalog(MediaKind::Series, Catalog::Popular)),
-    ("Anime, které se teď sleduje", RowSrc::Anime(AnimeCatalog::Trending)),
-    ("Nové filmy", RowSrc::Catalog(MediaKind::Movie, Catalog::New)),
-    ("Nové seriály", RowSrc::Catalog(MediaKind::Series, Catalog::New)),
-    ("Anime této sezóny", RowSrc::Anime(AnimeCatalog::Season)),
-    ("Nejlépe hodnocené filmy", RowSrc::Catalog(MediaKind::Movie, Catalog::TopRated)),
-    ("Nejlépe hodnocené seriály", RowSrc::Catalog(MediaKind::Series, Catalog::TopRated)),
-    ("Nejlépe hodnocené anime", RowSrc::Anime(AnimeCatalog::TopRated)),
-];
+/// Záložky domovské stránky (jako na Androidu): vše, filmy, seriály, anime.
+pub const SECTION_ALL: i32 = 0;
+const SECTION_MOVIES: i32 = 1;
+const SECTION_SERIES: i32 = 2;
+const SECTION_ANIME: i32 = 3;
 
+/// Řady pro záložku.
+fn rows_for(section: i32) -> &'static [(&'static str, RowSrc)] {
+    use RowSrc::{Anime, Catalog as C};
+    match section {
+        SECTION_MOVIES => &[
+            ("Populární filmy", C(MediaKind::Movie, Catalog::Popular)),
+            ("Novinky", C(MediaKind::Movie, Catalog::New)),
+            ("Nejlépe hodnocené", C(MediaKind::Movie, Catalog::TopRated)),
+        ],
+        SECTION_SERIES => &[
+            ("Populární seriály", C(MediaKind::Series, Catalog::Popular)),
+            ("Novinky", C(MediaKind::Series, Catalog::New)),
+            ("Nejlépe hodnocené", C(MediaKind::Series, Catalog::TopRated)),
+        ],
+        SECTION_ANIME => &[
+            ("Teď populární", Anime(AnimeCatalog::Trending)),
+            ("Tato sezóna", Anime(AnimeCatalog::Season)),
+            ("Nejlépe hodnocené", Anime(AnimeCatalog::TopRated)),
+            ("Nejoblíbenější", Anime(AnimeCatalog::Popular)),
+            ("Anime filmy", Anime(AnimeCatalog::Movies)),
+        ],
+        _ => &[
+            ("Populární filmy", C(MediaKind::Movie, Catalog::Popular)),
+            ("Populární seriály", C(MediaKind::Series, Catalog::Popular)),
+            ("Anime, které se teď sleduje", Anime(AnimeCatalog::Trending)),
+            ("Nové filmy", C(MediaKind::Movie, Catalog::New)),
+            ("Nové seriály", C(MediaKind::Series, Catalog::New)),
+            ("Anime této sezóny", Anime(AnimeCatalog::Season)),
+            ("Nejlépe hodnocené filmy", C(MediaKind::Movie, Catalog::TopRated)),
+            ("Nejlépe hodnocené seriály", C(MediaKind::Series, Catalog::TopRated)),
+            ("Nejlépe hodnocené anime", Anime(AnimeCatalog::TopRated)),
+        ],
+    }
+}
+
+/// Patří titul do záložky?
+fn in_section(section: i32, kind: MediaKind, anime: bool) -> bool {
+    match section {
+        SECTION_MOVIES => kind == MediaKind::Movie && !anime,
+        SECTION_SERIES => kind == MediaKind::Series && !anime,
+        SECTION_ANIME => anime,
+        _ => true,
+    }
+}
+
+/// Druh obsahu záložky (kvůli vypnutí v nastavení).
+fn section_content(section: i32) -> Option<settings::Content> {
+    match section {
+        SECTION_MOVIES => Some(settings::Content::Movies),
+        SECTION_SERIES => Some(settings::Content::Series),
+        SECTION_ANIME => Some(settings::Content::Anime),
+        _ => None,
+    }
+}
+
+/// Titul se ukáže v aktuální záložce (a není skrytý v nastavení).
+fn shown_here(a: &App, kind: MediaKind, anime: bool) -> bool {
+    in_section(a.section.get(), kind, anime) && a.settings.borrow().shows_title(kind, anime)
+}
+
+fn continue_item(c: &kuro_ffi::ContinueItem) -> ContinueItem {
+    ContinueItem {
+        id: c.title.id as i32,
+        title: s(&c.title.title),
+        caption: s(format::continue_caption(&c.progress)),
+        image: s(c.title.background.as_deref().or(c.title.poster.as_deref()).unwrap_or("")),
+        progress: if c.progress.duration_ms > 0 {
+            c.progress.position_ms as f32 / c.progress.duration_ms as f32
+        } else {
+            0.0
+        },
+    }
+}
+
+/// Rozkoukané a oblíbené na domovské stránce (pro aktuální záložku).
 fn refresh_continue(a: &App) {
     let items = a.core.continue_watching(20).unwrap_or_default();
-    let list = items
-        .iter()
-        .map(|c| ContinueItem {
-            id: c.title.id as i32,
-            title: s(&c.title.title),
-            caption: s(format::continue_caption(&c.progress)),
-            image: s(c.title.background.as_deref().or(c.title.poster.as_deref()).unwrap_or("")),
-            progress: if c.progress.duration_ms > 0 {
-                c.progress.position_ms as f32 / c.progress.duration_ms as f32
-            } else {
-                0.0
-            },
-        })
-        .collect();
-    st(&a.ui()).set_continue_items(model(list));
+    let list = items.iter().filter(|c| shown_here(a, c.title.kind, c.title.anime)).map(continue_item).collect();
+    let favorites = a.core.watchlist().unwrap_or_default();
+    let favorites = favorites.iter().filter(|c| shown_here(a, c.kind, c.anime)).map(card).collect();
+    let ui = a.ui();
+    st(&ui).set_continue_items(model(list));
+    st(&ui).set_favorites(model(favorites));
 }
+
+/// Knihovna: všechno rozkoukané a oblíbené (bez skrytých druhů obsahu).
+fn refresh_library(a: &App) {
+    let set = a.settings.borrow();
+    let items = a.core.continue_watching(100).unwrap_or_default();
+    let list = items.iter().filter(|c| set.shows_title(c.title.kind, c.title.anime)).map(continue_item).collect();
+    let favorites = a.core.watchlist().unwrap_or_default();
+    let favorites = favorites.iter().filter(|c| set.shows_title(c.kind, c.anime)).map(card).collect();
+    let ui = a.ui();
+    st(&ui).set_library_continue(model(list));
+    st(&ui).set_library_favorites(model(favorites));
+}
+
+/// Přepne záložku domovské stránky.
+fn go_section(a: &App, section: i32) {
+    let ui = a.ui();
+    let state = st(&ui);
+    let changed = a.section.get() != section;
+    a.section.set(section);
+    state.set_section(section);
+    state.set_nav_solid(false);
+    state.set_page(Page::Home);
+    if changed {
+        state.set_rows(model(vec![]));
+        state.set_hero(Hero::default());
+        load_home(a);
+    } else {
+        refresh_continue(a);
+    }
+}
+
+/// Řady jedné záložky (už s českými názvy).
+type Rows = Vec<(String, Vec<TitleCard>)>;
 
 fn load_home(a: &App) {
     let ui = a.ui();
-    st(&ui).set_home_loading(true);
+    let section = a.section.get();
     st(&ui).set_home_error(s(""));
     refresh_continue(a);
+
+    // Záložka už je načtená → hned z paměti.
+    if let Some(rows) = a.home_cache.borrow().get(&section).cloned() {
+        st(&ui).set_home_loading(false);
+        show_rows(a, rows);
+        return;
+    }
+    st(&ui).set_home_loading(true);
+    let generation = a.home_gen.get() + 1;
+    a.home_gen.set(generation);
 
     let core = a.core.clone();
     // Jen řady pro druhy obsahu zapnuté v nastavení.
     let specs: Vec<(&'static str, RowSrc)> = {
         let set = a.settings.borrow();
-        ROWS.iter()
+        rows_for(section)
+            .iter()
             .copied()
             .filter(|(_, src)| match src {
                 RowSrc::Catalog(MediaKind::Movie, _) => set.shows(settings::Content::Movies),
@@ -175,7 +288,7 @@ fn load_home(a: &App) {
     };
     spawn(
         async move {
-            // Všechny řady najednou, pořadí podle ROWS.
+            // Všechny řady najednou, pořadí podle rows_for.
             let mut tasks = Vec::new();
             for (title, src) in specs {
                 let core = core.clone();
@@ -212,18 +325,13 @@ fn load_home(a: &App) {
             }
             (rows, failed)
         },
-        |a, (mut rows, failed)| {
+        move |a, (rows, failed): (Rows, i32)| {
+            if a.home_gen.get() != generation {
+                return; // mezitím jiná záložka
+            }
             let ui = a.ui();
             let state = st(&ui);
             state.set_home_loading(false);
-            // Skryté druhy pryč i z ostatních řad (třeba anime mezi seriály).
-            {
-                let set = a.settings.borrow();
-                for (_, cards) in rows.iter_mut() {
-                    cards.retain(|c| set.shows_title(c.kind, c.anime));
-                }
-                rows.retain(|(_, c)| !c.is_empty());
-            }
             if rows.is_empty() {
                 state.set_home_error(s(if failed > 0 {
                     "Katalog teď nejde načíst. Zkontroluj připojení."
@@ -232,20 +340,38 @@ fn load_home(a: &App) {
                 }));
                 return;
             }
-            // Doporučený titul: náhodný z prvních řad, s obrázkem na pozadí.
-            let candidates: Vec<&TitleCard> =
-                rows.iter().take(2).flat_map(|(_, c)| c.iter().take(10)).filter(|c| c.background.is_some()).collect();
-            if !candidates.is_empty() {
-                let pick = candidates[(seed() as usize) % candidates.len()].clone();
-                set_hero(a, pick);
+            // Do paměti jen kompletní načtení (při chybě se zkusí znovu).
+            if failed == 0 {
+                a.home_cache.borrow_mut().insert(section, rows.clone());
             }
-            let list: Vec<CardRow> = rows
-                .iter()
-                .map(|(t, cards)| CardRow { title: s(t), cards: model(cards.iter().map(card).collect()) })
-                .collect();
-            state.set_rows(model(list));
+            show_rows(a, rows);
         },
     );
+}
+
+fn show_rows(a: &App, mut rows: Rows) {
+    let ui = a.ui();
+    let state = st(&ui);
+    // Jen tituly pro záložku a bez skrytých druhů (třeba anime mezi seriály).
+    for (_, cards) in rows.iter_mut() {
+        cards.retain(|c| shown_here(a, c.kind, c.anime));
+    }
+    rows.retain(|(_, c)| !c.is_empty());
+    if rows.is_empty() {
+        state.set_home_error(s("Nic tu není."));
+        state.set_rows(model(vec![]));
+        return;
+    }
+    // Doporučený titul: náhodný z prvních řad, s obrázkem na pozadí.
+    let candidates: Vec<&TitleCard> =
+        rows.iter().take(2).flat_map(|(_, c)| c.iter().take(10)).filter(|c| c.background.is_some()).collect();
+    if !candidates.is_empty() {
+        let pick = candidates[(seed() as usize) % candidates.len()].clone();
+        set_hero(a, pick);
+    }
+    let list: Vec<CardRow> =
+        rows.iter().map(|(t, cards)| CardRow { title: s(t), cards: model(cards.iter().map(card).collect()) }).collect();
+    state.set_rows(model(list));
 }
 
 fn set_hero(a: &App, c: TitleCard) {
@@ -716,6 +842,7 @@ fn close_player(a: &App) {
     if st(&ui).get_fullscreen() {
         ui.window().set_fullscreen(false);
         st(&ui).set_fullscreen(false);
+        a.fullscreen_from.set(None);
     }
     st(&ui).set_page(Page::Detail);
     // Pozice a "další díl" v detailu podle toho, co se právě dívalo.
@@ -930,6 +1057,21 @@ fn update_install(a: &App) {
 
 // --- start --------------------------------------------------------------------
 
+/// Okno do popředí (druhé spuštění Kuro).
+fn show_window(ui: &AppWindow) {
+    use slint::winit_030::WinitWindowAccessor;
+    let _ = ui.show();
+    ui.window().set_minimized(false);
+    ui.window().with_winit_window(|w| {
+        w.set_minimized(false);
+        w.focus_window();
+    });
+}
+
+fn save_window(a: &App) {
+    window_state::store(&a.data_dir, a.ui().window(), a.fullscreen_from.get());
+}
+
 fn data_dir() -> PathBuf {
     let dir = dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("Kuro");
     let _ = std::fs::create_dir_all(&dir);
@@ -954,6 +1096,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build()?;
     let dir = data_dir();
+    // Jen jedno okno: druhé spuštění ukáže to otevřené a skončí (kouřový test se nehlídá).
+    let smoke = std::env::var_os("KURO_SMOKE").is_some();
+    if !smoke {
+        let on_show = || {
+            let _ = slint::invoke_from_event_loop(|| show_window(&app().ui()));
+        };
+        if let instance::Start::AlreadyRunning = instance::start(&dir, on_show) {
+            return Ok(());
+        }
+    }
     update::cleanup(&dir);
     let core = KuroCore::new(dir.join("kuro.db").to_string_lossy().into_owned(), device_id(&dir))?;
     let settings = settings::Settings::load(&dir);
@@ -999,6 +1151,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings: RefCell::new(settings),
         data_dir: dir.clone(),
         pending_update: RefCell::new(None),
+        section: Cell::new(SECTION_ALL),
+        home_cache: RefCell::new(Default::default()),
+        home_gen: Cell::new(0),
+        fullscreen_from: Cell::new(None),
     });
     APP.with(|a| *a.borrow_mut() = Some(the_app.clone()));
 
@@ -1046,14 +1202,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Kouřový test pro CI a instalační skripty: okno se otevře, vykreslí a po
     // pár sekundách zavře. Výsledek (hlavně jestli se načetlo mpv) jde na výstup.
-    let smoke = std::env::var_os("KURO_SMOKE").is_some();
     if smoke {
         slint::Timer::single_shot(Duration::from_secs(4), || {
             let _ = slint::quit_event_loop();
         });
     }
 
-    ui.run()?;
+    // Okno jako při posledním zavření.
+    let saved = window_state::load(&dir);
+    if let Some(s) = &saved {
+        window_state::restore_before_show(ui.window(), s);
+    }
+    ui.window().on_close_requested(|| {
+        save_window(&app());
+        slint::CloseRequestResponse::HideWindow
+    });
+    ui.show()?;
+    if let Some(s) = &saved {
+        window_state::restore_after_show(ui.window(), s);
+    }
+    slint::run_event_loop()?;
+    let _ = ui.hide();
     if smoke {
         let mpv_ok = the_app.mpv.as_ref().is_some_and(|m| m.has_gl());
         println!(
@@ -1082,11 +1251,13 @@ fn wire_callbacks(ui: &AppWindow) {
     let state = st(ui);
     state.on_open(|id| open_detail(&app(), id as i64));
     state.on_reload_home(|| load_home(&app()));
-    state.on_go_home(|| {
+    state.on_go_home(|| go_section(&app(), SECTION_ALL));
+    state.on_go_section(|section| go_section(&app(), section));
+    state.on_go_library(|| {
         let a = app();
+        refresh_library(&a);
         st(&a.ui()).set_nav_solid(false);
-        st(&a.ui()).set_page(Page::Home);
-        refresh_continue(&a);
+        st(&a.ui()).set_page(Page::Library);
     });
     state.on_go_search(|| {
         let ui = app().ui();
@@ -1120,7 +1291,12 @@ fn wire_callbacks(ui: &AppWindow) {
         let Some(c) = settings::Content::ALL.get(i as usize).copied() else { return };
         a.settings.borrow_mut().set_shown(c, on);
         settings_ui(&a);
-        // Domov se načte znovu, ať odpovídá.
+        // Domov se načte znovu, ať odpovídá; skrytá záložka → "Domů".
+        a.home_cache.borrow_mut().clear();
+        if section_content(a.section.get()).is_some_and(|c| !a.settings.borrow().shows(c)) {
+            a.section.set(SECTION_ALL);
+            st(&a.ui()).set_section(SECTION_ALL);
+        }
         st(&a.ui()).set_rows(model(vec![]));
         load_home(&a);
     });
@@ -1143,7 +1319,11 @@ fn wire_callbacks(ui: &AppWindow) {
         update::open_url(&url);
     });
     state.on_update_restart(|| {
-        if update::restart(&app().data_dir).is_ok() {
+        let a = app();
+        save_window(&a);
+        // Nová verze se nesmí považovat za druhé okno.
+        instance::release();
+        if update::restart(&a.data_dir).is_ok() {
             let _ = slint::quit_event_loop();
         }
     });
@@ -1154,6 +1334,7 @@ fn wire_callbacks(ui: &AppWindow) {
         if a.core.set_watchlist(hero.id as i64, !hero.in_watchlist).is_ok() {
             hero.in_watchlist = !hero.in_watchlist;
             st(&ui).set_hero(hero);
+            refresh_continue(&a);
         }
     });
 
@@ -1174,8 +1355,12 @@ fn wire_callbacks(ui: &AppWindow) {
         st(&ui).set_streams_open(false);
         let back = a.page_before_detail.get();
         st(&ui).set_nav_solid(false);
-        st(&ui).set_page(if back == Page::Detail || back == Page::Player { Page::Home } else { back });
+        let back = if back == Page::Detail || back == Page::Player { Page::Home } else { back };
+        st(&ui).set_page(back);
         refresh_continue(&a);
+        if back == Page::Library {
+            refresh_library(&a);
+        }
     });
     state.on_select_season(|season| show_detail(&app(), season));
     state.on_toggle_watchlist(|| {
@@ -1234,6 +1419,7 @@ fn wire_callbacks(ui: &AppWindow) {
         let a = app();
         let ui = a.ui();
         let on = !st(&ui).get_fullscreen();
+        a.fullscreen_from.set(on.then(|| window_state::capture(ui.window(), window_state::load(&a.data_dir))));
         ui.window().set_fullscreen(on);
         st(&ui).set_fullscreen(on);
     });

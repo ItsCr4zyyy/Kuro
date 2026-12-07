@@ -1,0 +1,76 @@
+import { Theme, AppState } from "state.slint";
+import { PosterCard, ContinueCard, Shelf } from "widgets.slint";
+
+// Knihovna: rozkoukané a oblíbené. Čistě lokální, funguje i bez připojení.
+export component LibraryPage inherits Rectangle {
+    background: Theme.bg;
+    property <length> card-w: 160px;
+    property <length> card-h: 292px;
+    property <length> gap: 20px;
+    property <int> cols: max(2, floor((root.width - 2 * Theme.pad + root.gap) / (root.card-w + root.gap)));
+
+    Flickable {
+        content-height: content.preferred-height;
+        changed content-y => { AppState.nav-solid = self.content-y < -10px; }
+        content := VerticalLayout {
+            padding-top: 84px;
+            padding-bottom: 40px;
+            spacing: 18px;
+
+            HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                Text {
+                    text: "Knihovna";
+                    color: Theme.text;
+                    font-size: 30px;
+                    font-weight: 800;
+                    wrap: word-wrap;
+                }
+            }
+
+            if AppState.library-continue.length == 0 && AppState.library-favorites.length == 0: HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                Text {
+                    text: "Zatím prázdno. Přidej si něco do oblíbených nebo začni sledovat.";
+                    color: Theme.muted;
+                    font-size: 16px;
+                    wrap: word-wrap;
+                }
+            }
+
+            if AppState.library-continue.length > 0: Shelf {
+                title: "Rozkoukané";
+                item-width: 300px;
+                item-height: 219px;
+                count: AppState.library-continue.length;
+                for c in AppState.library-continue: ContinueCard {
+                    item: c;
+                    clicked => { AppState.open(c.id); }
+                }
+            }
+
+            if AppState.library-favorites.length > 0: HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                Text {
+                    text: "Oblíbené";
+                    color: Theme.text;
+                    font-size: 20px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+            }
+            if AppState.library-favorites.length > 0: Rectangle {
+                height: ceil(AppState.library-favorites.length / root.cols) * (root.card-h + root.gap);
+                for card[i] in AppState.library-favorites: PosterCard {
+                    x: Theme.pad + mod(i, root.cols) * (root.card-w + root.gap);
+                    y: floor(i / root.cols) * (root.card-h + root.gap);
+                    card: card;
+                    clicked => { AppState.open(card.id); }
+                }
+            }
+        }
+    }
+}

@@ -88,7 +88,7 @@ export struct TrackItem {
     selected: bool,
 }
 
-export enum Page { home, search, detail, player, settings }
+export enum Page { home, search, detail, player, settings, library }
 
 export global AppState {
     in-out property <Page> page: Page.home;
@@ -97,17 +97,27 @@ export global AppState {
     in-out property <bool> nav-solid;
 
     // --- domů ---
+    // Záložka domovské stránky: 0 = vše, 1 = filmy, 2 = seriály, 3 = anime.
+    in property <int> section;
     in property <Hero> hero;
     in property <[ContinueItem]> continue-items;
     in property <[CardRow]> rows;
+    // Oblíbené pro aktuální záložku (řada na domovské stránce).
+    in property <[Card]> favorites;
     in property <bool> home-loading;
     in property <string> home-error;
     callback open(int);
     callback reload-home();
     callback toggle-hero-watchlist();
     callback go-home();
+    callback go-section(int);
     callback go-search();
     callback go-settings();
+    callback go-library();
+
+    // --- knihovna ---
+    in property <[ContinueItem]> library-continue;
+    in property <[Card]> library-favorites;
 
     // --- hledání ---
     in-out property <string> query;

@@ -109,6 +109,15 @@ Druhá možnost je spustit instalační příkaz znovu.
 - Skript se zeptá, jestli smazat i tvoje data. Bez potvrzení je nechá.
 - Knihovnu mpv na Linuxu a macOS nechává, může ji používat i jiný program.
 
+## Okno a záložky
+
+- **Záložky nahoře:** Domů (všechno), Filmy, Seriály a Anime, Knihovna a Hledat.
+  Záložka druhu obsahu, který je v nastavení vypnutý, zmizí. Nastavení je pod ozubeným kolečkem vpravo.
+- **Knihovna:** rozkoukané a oblíbené. Oblíbené z dané záložky jsou i na domovské stránce.
+- **Jedno okno:** když Kuro spustíš znovu, ukáže se už otevřené okno a druhé se neotevře.
+- **Okno se pamatuje:** velikost, pozice i maximalizace se uloží při zavření a obnoví při dalším spuštění.
+  Okno, které by se otevřelo mimo obrazovku (třeba po odpojení monitoru), se přesune na hlavní monitor.
+
 ## Nastavení
 
 Stejné jako na Androidu a všechno jde vypnout:
@@ -142,7 +151,8 @@ Všechno zůstává v počítači. Kuro nemá server ani cloud.
 | Linux | `~/.local/share/Kuro` | `~/.cache/Kuro` |
 | macOS | `~/Library/Application Support/Kuro` | `~/Library/Caches/Kuro` |
 
-Soubory: `kuro.db` (databáze), `settings.json`, `webshare_token` (jen po přihlášení) a `device_id`.
+Soubory: `kuro.db` (databáze), `settings.json`, `window.json` (velikost a pozice okna),
+`webshare_token` (jen po přihlášení), `device_id` a `instance.lock` / `instance.port` (hlídání jednoho okna).
 
 ## Ovládání přehrávače
 
@@ -182,9 +192,11 @@ desktop/
   src/mpv.rs        libmpv načtená za běhu (libloading) + render API do OpenGL okna
   src/settings.rs   nastavení (settings.json), záloha se stejnými klíči jako Android
   src/update.rs     ruční aktualizace z GitHub Releases (jen desktop-v…)
+  src/instance.rs   jedno okno: zámek v datové složce + signál „ukaž se“ přes 127.0.0.1
+  src/window_state.rs  velikost, pozice a maximalizace okna (window.json)
   src/images.rs     stahování a cache plakátů
   src/format.rs     texty (česky): metadata, jazyky, chyby
-  ui/*.slint        obrazovky: domů, hledání, detail, přehrávač, nastavení
+  ui/*.slint        obrazovky: domů (záložky), knihovna, hledání, detail, přehrávač, nastavení
   install/          instalační skripty, kuro.iss (instalátor pro Windows), test-linux.sh
   build.rs          Slint UI; na Windows ikona (z ui/icons/kuro.svg) a verze do kuro.exe
 ```

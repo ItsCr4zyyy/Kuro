@@ -79,6 +79,17 @@ export component HomePage inherits Rectangle {
                 }
             }
 
+            if AppState.favorites.length > 0: Shelf {
+                title: "Oblíbené";
+                item-width: 160px;
+                item-height: 292px;
+                count: AppState.favorites.length;
+                for card in AppState.favorites: PosterCard {
+                    card: card;
+                    clicked => { AppState.open(card.id); }
+                }
+            }
+
             for row in AppState.rows: Shelf {
                 title: row.title;
                 item-width: 160px;

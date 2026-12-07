@@ -2903,7 +2903,7 @@ dependencies = [
 
 [[package]]
 name = "kuro-desktop"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "dirs",
  "ico",
@@ -4876,6 +4876,7 @@ dependencies = [
  "const-field-offset",
  "i-slint-backend-linuxkms",
  "i-slint-backend-selector",
+ "i-slint-backend-winit",
  "i-slint-common",
  "i-slint-core",
  "i-slint-core-macros",
