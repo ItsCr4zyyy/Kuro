@@ -1,7 +1,7 @@
 [package]
 name = "kuro-desktop"
 description = "Kuro pro Windows, Linux a macOS (Slint + mpv)."
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false
@@ -27,6 +27,12 @@ rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "t
 
 [build-dependencies]
 slint-build = "1.19"
+
+# Ikona a údaje o verzi v kuro.exe (Windows): kuro.ico se vyrobí z ui/icons/kuro.svg.
+[target.'cfg(windows)'.build-dependencies]
+resvg = { version = "0.49", default-features = false }
+ico = "0.4"
+winresource = "0.1"
 
 [profile.release]
 opt-level = 3

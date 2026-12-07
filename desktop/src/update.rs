@@ -19,7 +19,14 @@ pub struct Release {
     pub asset_url: String,
     pub size: u64,
     pub page: String,
+    /// Windows: instalátor (url, velikost), když ho vydání má.
+    pub setup: Option<(String, u64)>,
 }
+
+/// Instalátor pro Windows (Inno Setup).
+pub const SETUP_ASSET: &str = "kuro-windows-setup.exe";
+/// Stažený instalátor čekající na restart (v datové složce).
+const SETUP_FILE: &str = "kuro-setup.exe";
 
 /// Balíček pro tenhle systém.
 pub fn asset_name() -> &'static str {
@@ -95,12 +102,17 @@ fn pick(list: &[serde_json::Value], current: &str) -> Result<Option<Release>, St
         .as_array()
         .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(asset_name())))
         .ok_or_else(|| format!("Vydání {version} nemá balíček pro tenhle systém."))?;
+    let setup = r["assets"]
+        .as_array()
+        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(SETUP_ASSET)))
+        .map(|x| (x["browser_download_url"].as_str().unwrap_or("").to_owned(), x["size"].as_u64().unwrap_or(0)));
     Ok(Some(Release {
         version,
         notes: r["body"].as_str().unwrap_or("").trim().to_owned(),
         asset_url: asset["browser_download_url"].as_str().unwrap_or("").to_owned(),
         size: asset["size"].as_u64().unwrap_or(0),
         page: r["html_url"].as_str().unwrap_or(RELEASES_PAGE).to_owned(),
+        setup,
     }))
 }
 
@@ -118,33 +130,51 @@ fn install_root() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Stáhne balíček a vymění soubory programu. Běžící soubory se jen
-/// přejmenují na `.old` (jde to na všech systémech) a smažou se při dalším
-/// spuštění. Nová verze naběhne po restartu.
+/// Kuro nainstalované instalátorem (Windows): vedle programu je jeho odinstalátor.
+fn installed_by_setup(root: &Path) -> bool {
+    cfg!(windows) && root.join("unins000.exe").exists()
+}
+
+/// Stáhne novou verzi. Nová verze naběhne po restartu.
+///
+/// - Windows s instalátorem: stáhne instalátor, po restartu se spustí potichu
+///   (tak sedí i verze v Nastavení → Aplikace).
+/// - Jinak vymění soubory programu. Běžící soubory se jen přejmenují na `.old`
+///   (jde to na všech systémech) a smažou se při dalším spuštění.
 pub async fn install(release: Release, data_dir: PathBuf, progress: impl Fn(f32) + Send + 'static) -> Result<(), String> {
     let root = install_root()?;
+    if let (true, Some((url, size))) = (installed_by_setup(&root), release.setup.clone()) {
+        let data = download(&url, size, &progress).await?;
+        std::fs::write(data_dir.join(SETUP_FILE), data).map_err(|e| format!("Aktualizace se nepovedla ({e})."))?;
+        return Ok(());
+    }
+    let data = download(&release.asset_url, release.size, &progress).await?;
+    let old = tokio::task::spawn_blocking(move || unpack(&data, &root)).await.map_err(|e| e.to_string())??;
+    // Seznam odložených souborů; smažou se při dalším spuštění (a nic jiného).
+    let list: Vec<String> = old.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    let _ = std::fs::write(data_dir.join(CLEANUP_FILE), list.join("\n"));
+    Ok(())
+}
+
+async fn download(url: &str, size: u64, progress: &impl Fn(f32)) -> Result<Vec<u8>, String> {
     let mut resp = client()?
-        .get(&release.asset_url)
+        .get(url)
         .send()
         .await
         .map_err(|_| "Stažení se nepovedlo. Zkontroluj připojení.".to_owned())?;
     if !resp.status().is_success() {
         return Err(format!("Stažení selhalo (HTTP {}).", resp.status().as_u16()));
     }
-    let total = resp.content_length().unwrap_or(release.size).max(1);
+    let total = resp.content_length().unwrap_or(size).max(1);
     let mut data = Vec::with_capacity(total as usize);
     while let Some(chunk) = resp.chunk().await.map_err(|_| "Stahování se přerušilo.".to_owned())? {
         data.extend_from_slice(&chunk);
         progress((data.len() as f32 / total as f32).min(1.0));
     }
-    if release.size > 0 && data.len() as u64 != release.size {
+    if size > 0 && data.len() as u64 != size {
         return Err("Stažený balíček je neúplný. Zkus to znovu.".to_owned());
     }
-    let old = tokio::task::spawn_blocking(move || unpack(&data, &root)).await.map_err(|e| e.to_string())??;
-    // Seznam odložených souborů; smažou se při dalším spuštění (a nic jiného).
-    let list: Vec<String> = old.iter().map(|p| p.to_string_lossy().into_owned()).collect();
-    let _ = std::fs::write(data_dir.join(CLEANUP_FILE), list.join("\n"));
-    Ok(())
+    Ok(data)
 }
 
 const CLEANUP_FILE: &str = "update_cleanup.txt";
@@ -216,8 +246,9 @@ fn no_access(root: &Path, e: &std::io::Error) -> String {
     }
 }
 
-/// Po aktualizaci: smazat odložené staré soubory.
+/// Po aktualizaci: smazat odložené staré soubory a použitý instalátor.
 pub fn cleanup(data_dir: &Path) {
+    let _ = std::fs::remove_file(data_dir.join(SETUP_FILE));
     let list = data_dir.join(CLEANUP_FILE);
     let Ok(text) = std::fs::read_to_string(&list) else { return };
     for line in text.lines().map(str::trim).filter(|l| l.ends_with(".old")) {
@@ -227,7 +258,17 @@ pub fn cleanup(data_dir: &Path) {
 }
 
 /// Spustí program znovu (po aktualizaci) — volající pak ukončí tenhle.
-pub fn restart() -> Result<(), String> {
+/// Čeká-li stažený instalátor, spustí ten: počká na zavření Kuro, nainstaluje
+/// novou verzi (s průběhem, bez otázek) a Kuro zase spustí.
+pub fn restart(data_dir: &Path) -> Result<(), String> {
+    let setup = data_dir.join(SETUP_FILE);
+    if setup.exists() {
+        return std::process::Command::new(setup)
+            .args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     std::process::Command::new(exe).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
@@ -270,6 +311,10 @@ mod tests {
         assert!(pick(&list, "0.2.0").unwrap().is_none(), "aktuální");
         // Jen Android vydání → zpráva, žádná "aktualizace".
         assert!(pick(&[rel("v1.0.6", false, &["kuro.apk"])], "0.1.0").is_err());
+        // Instalátor pro Windows: najde se, když ho vydání má.
+        assert!(r.setup.is_none());
+        let s = pick(&[rel("desktop-v0.4.0", false, &[a, SETUP_ASSET])], "0.1.0").unwrap().unwrap();
+        assert_eq!(s.setup, Some((format!("https://x/desktop-v0.4.0/{SETUP_ASSET}"), 5)));
         // Vydání bez balíčku pro tenhle systém.
         assert!(pick(&[rel("desktop-v0.5.0", false, &["jiny.zip"])], "0.1.0").is_err());
     }

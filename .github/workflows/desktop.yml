@@ -90,6 +90,66 @@ jobs:
           cp desktop/target/release/kuro.exe mpv/libmpv-2.dll LICENSE pkg/Kuro/
           cd pkg && 7z a -tzip "../${{ matrix.asset }}" Kuro
 
+      - name: Windows – instalátor (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path desktop/Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          # ikona, kterou build.rs vyrobil z kuro.svg (je i v kuro.exe)
+          $ico = (Get-ChildItem desktop/target/release/build/kuro-desktop-*/out/kuro.ico | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+          $iscc = Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress | Out-Null
+            $iscc = Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' | Select-Object -First 1
+          }
+          & $iscc.FullName /Q "/DVersion=$version" "/DSrc=$PWD\pkg\Kuro" "/DIcon=$ico" "/O$PWD" desktop\install\kuro.iss
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Windows – test instalátoru
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Select-String -Path desktop/Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $dir = "$env:LOCALAPPDATA\Programs\Kuro"
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kuro.lnk'
+          $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kuro.lnk'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{F9FEB122-3058-4036-BD6A-DEE5B78E647D}_is1'
+          function Install-Kuro {
+            # WaitForExit, ne -Wait: to by čekalo i na Kuro, které instalátor spustí
+            $p = Start-Process .\kuro-windows-setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+            $null = $p.Handle   # bez toho by ExitCode zůstal prázdný
+            $p.WaitForExit()
+            if ($p.ExitCode) { throw "instalátor skončil s $($p.ExitCode)" }
+            Start-Sleep 2; Get-Process kuro -ErrorAction SilentlyContinue | Stop-Process -Force   # po instalaci se Kuro spustí
+          }
+          Install-Kuro
+          foreach ($f in "$dir\kuro.exe", "$dir\libmpv-2.dll", "$dir\unins000.exe", $menu, $desk) { if (-not (Test-Path $f)) { throw "chybí $f" }; "ok $f" }
+          $shell = New-Object -ComObject WScript.Shell
+          if ($shell.CreateShortcut($desk).TargetPath -ne "$dir\kuro.exe") { throw 'zástupce na ploše míří jinam' }
+          $reg = Get-ItemProperty $key
+          if ($reg.DisplayVersion -ne $version) { throw "v Aplikacích je verze $($reg.DisplayVersion), čekám $version" }
+          "ok Aplikace: $($reg.DisplayName) $($reg.DisplayVersion)"
+          if ((Get-Item "$dir\kuro.exe").VersionInfo.ProductVersion -ne $version) { throw 'kuro.exe bez údajů o verzi' }
+          # ikona v kuro.exe (jinak Windows ukáže obecnou ikonu programu)
+          Add-Type -Namespace W -Name N -MemberDefinition '[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern uint ExtractIconEx(string f, int i, System.IntPtr[] l, System.IntPtr[] s, uint n);'
+          if ([W.N]::ExtractIconEx("$dir\kuro.exe", -1, $null, $null, 0) -lt 1) { throw 'kuro.exe nemá ikonu' }
+          'ok ikona v kuro.exe'
+
+          # znovu přes sebe (= aktualizace): volba zástupce na ploše zůstane
+          Remove-Item $desk
+          Install-Kuro
+          if (-not (Test-Path $desk)) { throw 'aktualizace nezachovala zástupce na ploše' }
+          'ok aktualizace'
+
+          # odinstalace; data uživatele bez potvrzení zůstanou
+          New-Item -ItemType Directory "$env:APPDATA\Kuro" -Force | Out-Null; Set-Content "$env:APPDATA\Kuro\kuro.db" x
+          (Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru).WaitForExit()
+          for ($i = 0; $i -lt 60 -and (Test-Path "$dir\kuro.exe"); $i++) { Start-Sleep 1 }
+          foreach ($f in "$dir\kuro.exe", $menu, $desk, $key) { if (Test-Path $f) { throw "po odinstalaci zůstalo $f" } }
+          if (-not (Test-Path "$env:APPDATA\Kuro\kuro.db")) { throw 'odinstalace smazala data bez ptaní' }
+          'ok odinstalace'
+
       - name: Linux – balíček
         if: runner.os == 'Linux'
         run: |
@@ -156,7 +216,9 @@ jobs:
       - uses: actions/upload-artifact@v5
         with:
           name: ${{ matrix.asset }}
-          path: ${{ matrix.asset }}
+          path: |
+            ${{ matrix.asset }}
+            kuro-windows-setup.exe
 
   release:
     if: startsWith(github.ref, 'refs/tags/desktop-v')
@@ -177,6 +239,9 @@ jobs:
           body: |
             Kuro pro počítač (Windows, Linux, macOS). Pro Android je samostatné vydání `v…` – tohle je pre-release, aby se nepletly.
 
+            **Windows:** stáhni a spusť **`kuro-windows-setup.exe`** (bez práv správce; zástupce na ploše a v nabídce Start, odinstalace v Nastavení → Aplikace).
+            Windows může napoprvé ukázat „Systém Windows ochránil počítač“ (instalátor není podepsaný) → *Další informace* → *Přesto spustit*.
+
             **Instalace jedním příkazem** (umí i aktualizaci a odinstalaci):
             - Windows (PowerShell): `irm https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/windows.ps1 | iex`
             - Linux: `curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/linux.sh | bash`
@@ -185,6 +250,7 @@ jobs:
             Ručně: `kuro-windows-x64.zip` (mpv je uvnitř), `kuro-linux-x64.zip` a `kuro-macos.zip` (potřebují knihovnu mpv).
             Návod: https://github.com/ItsCr4zyyy/Kuro/blob/main/docs/desktop.md
           files: |
+            kuro-windows-setup.exe
             kuro-windows-x64.zip
             kuro-linux-x64.zip
             kuro-macos.zip

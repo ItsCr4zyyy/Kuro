@@ -18,7 +18,12 @@ APK je v [GitHub Releases](https://github.com/ItsCr4zyyy/Kuro/releases/latest) (
 ### Kuro pro počítač (Windows, Linux, macOS)
 
 Stejné jádro, okno ve [Slintu](https://slint.dev), video přes mpv. Vydání mají tag `desktop-v…`
-(pre-release, aby se nepletla s Androidem). Instalace jedním příkazem, umí i aktualizaci a odinstalaci:
+(pre-release, aby se nepletla s Androidem).
+
+**Windows:** stáhni a spusť `kuro-windows-setup.exe` z [vydání](https://github.com/ItsCr4zyyy/Kuro/releases)
+(zástupce na ploše a v nabídce Start, odinstalace v Nastavení → Aplikace).
+
+Instalace jedním příkazem, umí i aktualizaci a odinstalaci:
 
 ```bash
 # Linux (Ubuntu/Debian, Fedora, Arch, openSUSE; x86_64) — doinstaluje knihovnu mpv
@@ -33,7 +38,8 @@ curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/instal
 irm https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/windows.ps1 | iex
 ```
 
-Odinstalace: na Linuxu a macOS `… | bash -s -- --uninstall`, na Windows `$env:KURO_UNINSTALL=1` před příkazem.
+Odinstalace: na Linuxu a macOS `… | bash -s -- --uninstall`, na Windows v Nastavení → Aplikace
+(nebo `$env:KURO_UNINSTALL=1` před příkazem).
 Aktualizace se nikdy nehledají samy, jen tlačítkem v Nastavení.
 Podrobně (nastavení, data, ovládání, řešení problémů, vydávání): **[docs/desktop.md](docs/desktop.md)**.
 

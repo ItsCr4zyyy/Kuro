@@ -24,6 +24,13 @@ Get-Process kuro -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$
 
 if ($env:KURO_UNINSTALL) {
     Say 'Odinstalovávám Kuro…'
+    $unins = Join-Path $dir 'unins000.exe'
+    if (Test-Path $unins) {
+        # nainstalováno instalátorem: jeho odinstalátor (smaže i zástupce a položku v Aplikacích)
+        $p = Start-Process $unins -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+        $p.WaitForExit()
+        for ($i = 0; $i -lt 30 -and (Test-Path (Join-Path $dir 'kuro.exe')); $i++) { Start-Sleep 1 }
+    }
     Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $menu -Force -ErrorAction SilentlyContinue
     $env:KURO_UNINSTALL = $null
@@ -45,6 +52,27 @@ $releases = Invoke-RestMethod "https://api.github.com/repos/$repo/releases?per_p
 $rel = $releases | Where-Object { -not $_.draft -and $_.tag_name -like 'desktop-v*' } | Select-Object -First 1
 $url = $rel.assets | Where-Object { $_.name -eq $asset } | Select-Object -First 1 -ExpandProperty browser_download_url
 if (-not $url) { throw 'Na GitHubu zatím není vydání pro počítač.' }
+
+# Instalátor (od 0.1.3): zástupce na ploše, položka v Aplikacích, odinstalátor.
+$setup = $rel.assets | Where-Object { $_.name -eq 'kuro-windows-setup.exe' } | Select-Object -First 1 -ExpandProperty browser_download_url
+if ($setup) {
+    $exe = Join-Path ([IO.Path]::GetTempPath()) ("kuro-setup-" + [guid]::NewGuid() + ".exe")
+    try {
+        Say "Stahuji $($rel.tag_name)…"
+        Invoke-WebRequest $setup -OutFile $exe -UseBasicParsing
+        Say 'Instaluji…'
+        $p = Start-Process $exe -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS' -PassThru
+        $null = $p.Handle
+        $p.WaitForExit()
+        if ($p.ExitCode) { throw "Instalace se nepovedla (kód $($p.ExitCode))." }
+    } finally {
+        Remove-Item $exe -Force -ErrorAction SilentlyContinue
+    }
+    Say 'Hotovo. Kuro najdeš na ploše a v nabídce Start.'
+    Say 'Aktualizace: v Kuro > Nastavení > Aktualizace (nebo spusť tenhle příkaz znovu).'
+    Say 'Odinstalace: Nastavení Windows > Aplikace > Kuro.'
+    return
+}
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("kuro-" + [guid]::NewGuid())
 New-Item -ItemType Directory $tmp | Out-Null

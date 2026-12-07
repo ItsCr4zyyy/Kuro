@@ -1143,7 +1143,7 @@ fn wire_callbacks(ui: &AppWindow) {
         update::open_url(&url);
     });
     state.on_update_restart(|| {
-        if update::restart().is_ok() {
+        if update::restart(&app().data_dir).is_ok() {
             let _ = slint::quit_event_loop();
         }
     });

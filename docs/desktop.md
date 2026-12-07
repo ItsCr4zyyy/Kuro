@@ -19,18 +19,24 @@ a přidá Kuro mezi aplikace. Stejný příkaz později slouží i k aktualizaci
 
 ### Windows 10 a 11
 
-V PowerShellu (nabídka Start → „PowerShell“):
+Stáhni **`kuro-windows-setup.exe`** z [vydání](https://github.com/ItsCr4zyyy/Kuro/releases)
+(hledej `desktop-v…`) a spusť ho.
+
+- Kuro se nainstaluje do `%LOCALAPPDATA%\Programs\Kuro`, bez práv správce.
+- Zástupce přibude v nabídce Start a na ploše (jde odškrtnout).
+- Knihovna mpv je přímo v balíčku, nic dalšího se neinstaluje.
+- Odinstalace je v Nastavení Windows → Aplikace → Kuro.
+- Instalátor není podepsaný u Microsoftu. Windows proto může napoprvé ukázat
+  „Systém Windows ochránil počítač“. Klikni na *Další informace* → *Přesto spustit*.
+
+Totéž jedním příkazem v PowerShellu (nabídka Start → „PowerShell“). Stáhne poslední instalátor
+a spustí ho, hláška Windows se přitom neobjeví:
 
 ```powershell
 irm https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/windows.ps1 | iex
 ```
 
-- Kuro se nainstaluje do `%LOCALAPPDATA%\Programs\Kuro`, bez práv správce.
-- Zástupce přibude v nabídce Start.
-- Knihovna mpv je přímo v balíčku, nic dalšího se neinstaluje.
-
-Ručně: stáhni `kuro-windows-x64.zip` z [vydání](https://github.com/ItsCr4zyyy/Kuro/releases)
-(hledej `desktop-v…`), rozbal a spusť `kuro.exe`.
+Bez instalace: stáhni `kuro-windows-x64.zip`, rozbal a spusť `kuro.exe`.
 
 ### Linux
 
@@ -78,8 +84,11 @@ kompiloval hodiny, proto skript doporučí MacPorts.
 
 **Kuro nikdy nic nekontroluje samo.** Postup:
 1. Nastavení → Aktualizace → **Zkontrolovat aktualizace** (jeden dotaz na GitHub, bez přihlášení).
-2. Když je novější verze, **Stáhnout a nainstalovat** vymění soubory programu.
+2. Když je novější verze, **Stáhnout a nainstalovat** ji stáhne.
 3. **Restartovat Kuro** spustí novou verzi.
+   - Windows s instalátorem: Kuro se zavře, nová verze se nainstaluje sama (jen okno s průběhem)
+     a Kuro se zase spustí.
+   - Jinak se rovnou vymění soubory programu.
 
 Druhá možnost je spustit instalační příkaz znovu.
 
@@ -93,7 +102,7 @@ Druhá možnost je spustit instalační příkaz znovu.
 
 | Systém | Příkaz |
 |---|---|
-| Windows | `$env:KURO_UNINSTALL=1; irm https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/windows.ps1 \| iex` |
+| Windows | Nastavení → Aplikace → Kuro, nebo `$env:KURO_UNINSTALL=1; irm https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/windows.ps1 \| iex` |
 | Linux | `curl -fsSL …/desktop/install/linux.sh \| bash -s -- --uninstall` |
 | macOS | `curl -fsSL …/desktop/install/macos.sh \| bash -s -- --uninstall` |
 
@@ -176,7 +185,8 @@ desktop/
   src/images.rs     stahování a cache plakátů
   src/format.rs     texty (česky): metadata, jazyky, chyby
   ui/*.slint        obrazovky: domů, hledání, detail, přehrávač, nastavení
-  install/          instalační skripty + test-linux.sh
+  install/          instalační skripty, kuro.iss (instalátor pro Windows), test-linux.sh
+  build.rs          Slint UI; na Windows ikona (z ui/icons/kuro.svg) a verze do kuro.exe
 ```
 
 - Jádro (`core/kuro-ffi`) se používá přímo jako Rust knihovna, bez UniFFI.
@@ -193,7 +203,9 @@ cargo test                # nastavení, záloha, výběr vydání, rozbalení ak
 KURO_SMOKE=1 cargo run    # kouřový test
 ```
 
-Linux potřebuje na build `libfontconfig1-dev libxkbcommon-dev`, macOS Xcode Command Line Tools.
+Linux potřebuje na build `libfontconfig1-dev libxkbcommon-dev`, macOS Xcode Command Line Tools,
+Windows Visual Studio Build Tools s Windows SDK (`rc.exe` vloží ikonu do `kuro.exe`).
+Instalátor pro Windows sestaví [Inno Setup 6](https://jrsoftware.org/isinfo.php), příkaz je v hlavičce `desktop/install/kuro.iss`.
 Windows `libmpv-2.dll` je v `mpv-dev-x86_64-*.7z` z
 [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake/releases).
 
@@ -206,6 +218,7 @@ Windows `libmpv-2.dll` je v `mpv-dev-x86_64-*.7z` z
 | Android Updater (nemíchá vydání) | `android/` | `./gradlew :app:testDebugUnitTest` |
 | Instalace na Linuxu | `desktop/install/test-linux.sh` | `bash test-linux.sh kuro-linux-x64.zip --smoke` (izolovaný `$HOME`) |
 | Instalace na macOS | CI | `macos.sh --zip` → kouřový test → `--uninstall` |
+| Instalátor pro Windows | CI | tichá instalace → zástupci, verze v Aplikacích, ikona → znovu přes sebe → odinstalace |
 
 CI (`.github/workflows/desktop.yml`) pustí testy a obě instalace se spuštěním aplikace při každém buildu.
 
