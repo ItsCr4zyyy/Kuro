@@ -59,21 +59,9 @@ V Terminálu:
 curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/macos.sh | bash
 ```
 
-Kuro potřebuje knihovnu mpv a skript ji nainstaluje sám:
-
-| Situace | Co skript udělá |
-|---|---|
-| mpv už je (MacPorts nebo Homebrew) | nic, rovnou instaluje Kuro |
-| máš MacPorts | `sudo port install mpv` |
-| macOS 13+ a máš Homebrew | `brew install mpv` |
-| macOS 11–12 s Homebrew | zeptá se: MacPorts (doporučeno), nebo Homebrew |
-| nemáš ani jedno | nainstaluje MacPorts a přes něj mpv |
-
-**Starší Mac s macOS 12 (Monterey):** Homebrew už macOS 12 nepodporuje. mpv by se v něm
-kompiloval hodiny, proto skript doporučí MacPorts.
-- MacPorts potřebuje vývojové nástroje Xcode. Napoprvé se otevře okno s jejich instalací.
-- Až instalace doběhne, spusť příkaz znovu.
-- Instalace mpv může trvat i desítky minut.
+Přehrávač mpv je přibalený přímo v `Kuro.app` (`Contents/Frameworks`, Intel i Apple Silicon),
+takže se nic dalšího neinstaluje: žádné MacPorts, Homebrew ani Xcode. Funguje to i na starších
+Macích s macOS 11 a 12.
 
 - Kuro se nainstaluje do `/Applications` (nebo do `~/Applications`) a najdeš ho v Launchpadu.
 - Aplikace není podepsaná u Applu. Skript ale odstraní karanténu, takže ji Gatekeeper nezablokuje.
@@ -107,7 +95,7 @@ Druhá možnost je spustit instalační příkaz znovu.
 | macOS | `curl -fsSL …/desktop/install/macos.sh \| bash -s -- --uninstall` |
 
 - Skript se zeptá, jestli smazat i tvoje data. Bez potvrzení je nechá.
-- Knihovnu mpv na Linuxu a macOS nechává, může ji používat i jiný program.
+- Knihovnu mpv na Linuxu nechává, může ji používat i jiný program.
 
 ## Okno a záložky
 
@@ -171,7 +159,7 @@ a při zavření. Rozkoukané (od 1 minuty) se objeví v „Pokračovat ve sledo
 
 | Problém | Řešení |
 |---|---|
-| „Přehrávač mpv chybí“ | Windows: `libmpv-2.dll` musí být vedle `kuro.exe` (spusť instalaci znovu). Linux: `sudo apt install libmpv2` (Ubuntu 22.04: `libmpv1`), `sudo dnf install mpv-libs`, `sudo pacman -S mpv`. macOS: `sudo port install mpv` nebo `brew install mpv`. |
+| „Přehrávač mpv chybí“ | Windows: `libmpv-2.dll` musí být vedle `kuro.exe` (spusť instalaci znovu). Linux: `sudo apt install libmpv2` (Ubuntu 22.04: `libmpv1`), `sudo dnf install mpv-libs`, `sudo pacman -S mpv`. macOS: přeinstaluj Kuro (mpv je v `Kuro.app/Contents/Frameworks`). |
 | Kuro na Linuxu nenaběhne | Zkontroluj knihovny: `ldd ~/.local/share/kuro-app/kuro \| grep "not found"`. Kuro potřebuje OpenGL (ovladače grafiky). |
 | Video se nepustí, jiné ano | Zkus jiný zdroj v seznamu. Na Fedoře/openSUSE doinstaluj kodeky (viz výše). |
 | macOS: „aplikace je poškozená“ | `xattr -dr com.apple.quarantine /Applications/Kuro.app` |
@@ -220,6 +208,10 @@ Windows Visual Studio Build Tools s Windows SDK (`rc.exe` vloží ikonu do `kuro
 Instalátor pro Windows sestaví [Inno Setup 6](https://jrsoftware.org/isinfo.php), příkaz je v hlavičce `desktop/install/kuro.iss`.
 Windows `libmpv-2.dll` je v `mpv-dev-x86_64-*.7z` z
 [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake/releases).
+macOS knihovny (`libmpv.dylib` + závislosti, universal, od macOS 10.9) jsou z
+[media-kit/libmpv-darwin-build](https://github.com/media-kit/libmpv-darwin-build/releases)
+(`macos-universal-video-full`). Workflow je stáhne s ověřeným SHA-256 a vloží do `Kuro.app/Contents/Frameworks`.
+Najde je díky `@rpath`, ten nastavuje `build.rs`. Při `cargo run` na Macu se použije mpv ze systému (`brew install mpv`).
 
 ### Testy
 
@@ -229,7 +221,7 @@ Windows `libmpv-2.dll` je v `mpv-dev-x86_64-*.7z` z
 | Desktop | `desktop/` | `cargo test` |
 | Android Updater (nemíchá vydání) | `android/` | `./gradlew :app:testDebugUnitTest` |
 | Instalace na Linuxu | `desktop/install/test-linux.sh` | `bash test-linux.sh kuro-linux-x64.zip --smoke` (izolovaný `$HOME`) |
-| Instalace na macOS | CI | `macos.sh --zip` → kouřový test → `--uninstall` |
+| Instalace na macOS | CI | `macos.sh --zip` → kouřový test s přibalenou mpv (Apple Silicon i Intel přes Rosettu) → `--uninstall` |
 | Instalátor pro Windows | CI | tichá instalace → zástupci, verze v Aplikacích, ikona → znovu přes sebe → odinstalace |
 
 CI (`.github/workflows/desktop.yml`) pustí testy a obě instalace se spuštěním aplikace při každém buildu.

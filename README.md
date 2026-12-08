@@ -29,7 +29,7 @@ Instalace jedním příkazem, umí i aktualizaci a odinstalaci:
 # Linux (Ubuntu/Debian, Fedora, Arch, openSUSE; x86_64) — doinstaluje knihovnu mpv
 curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/linux.sh | bash
 
-# macOS 11+ (Intel i Apple Silicon) — doinstaluje mpv (MacPorts, nebo Homebrew)
+# macOS 11+ (Intel i Apple Silicon) — mpv je přibalené
 curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/macos.sh | bash
 ```
 
@@ -115,7 +115,7 @@ cd android && ./gradlew assembleRelease # APK do app/build/outputs/apk/release/
 Nebo otevři složku `android/` v Android Studiu a dej **Run**.
 
 Verze pro počítač: Rust a `cd desktop && cargo run`. Za běhu potřebuje knihovnu mpv
-(Windows: `libmpv-2.dll` vedle `kuro.exe`, Linux: `libmpv2`, macOS: `port install mpv` / `brew install mpv`).
+(Windows: `libmpv-2.dll` vedle `kuro.exe`, Linux: `libmpv2`, macOS: přibalená v `Kuro.app`).
 Balíčky pro všechny tři systémy staví workflow `.github/workflows/desktop.yml`.
 
 ## Poznámky

@@ -5,10 +5,8 @@
 #   … | bash -s -- --uninstall      odinstalovat
 #   bash macos.sh --zip kuro-macos.zip   instalace z vlastního balíčku
 #
-# Kuro potřebuje knihovnu mpv. Když chybí, skript ji nainstaluje:
-#  - přes MacPorts (na starších macOS, třeba 12, spolehlivější; když MacPorts
-#    chybí, nainstaluje ho; jednou je potřeba vývojové nástroje Xcode),
-#  - nebo přes Homebrew (macOS 13 a novější, když už ho máš).
+# Knihovna mpv je od verze 0.1.5 přibalená v Kuro.app (nic dalšího se neinstaluje).
+# Jen u starších balíčků bez ní ji skript doinstaluje přes MacPorts nebo Homebrew.
 set -euo pipefail
 
 REPO="ItsCr4zyyy/Kuro"
@@ -34,7 +32,7 @@ uninstall() {
         rm -rf "$USER_DATA" "$HOME/Library/Caches/Kuro"
         say "Data smazána."
     fi
-    say "Hotovo. Knihovnu mpv jsem nechal (odebrání: sudo port uninstall mpv / brew uninstall mpv)."
+    say "Hotovo."
     exit 0
 }
 
@@ -126,12 +124,13 @@ download() {
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-install_mpv
 [ -n "$ZIP" ] || download
-
-say "Instaluji do $APPS/Kuro.app…"
 ditto -x -k "$ZIP" "$TMP/x"
 [ -d "$TMP/x/Kuro.app" ] || die "Balíček je poškozený."
+# Starší balíčky mpv nemají → doinstalovat do systému.
+[ -e "$TMP/x/Kuro.app/Contents/Frameworks/libmpv.dylib" ] || install_mpv
+
+say "Instaluji do $APPS/Kuro.app…"
 mkdir -p "$APPS"
 rm -rf "$APPS/Kuro.app"
 ditto "$TMP/x/Kuro.app" "$APPS/Kuro.app"

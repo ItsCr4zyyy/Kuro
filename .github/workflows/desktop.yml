@@ -166,6 +166,20 @@ jobs:
           mkdir -p "$app/MacOS" "$app/Resources"
           cp desktop/target/release/kuro "$app/MacOS/kuro"
           cp LICENSE "$app/Resources/"
+          # libmpv přibalená (Intel + Apple Silicon, od macOS 10.9) — nic se nemusí
+          # instalovat přes MacPorts/Homebrew (ty na starších macOS potřebují Xcode).
+          # Sestavení: https://github.com/media-kit/libmpv-darwin-build (verze a součet pevně dané)
+          mpv=libmpv-libs_v0.7.3_macos-universal-video-full
+          curl -fsSL -o mpv.tar.gz "https://github.com/media-kit/libmpv-darwin-build/releases/download/v0.7.3/$mpv.tar.gz"
+          echo "f570695d8ba8534835dd4cba0b6e275579c1c22c01a9da0442748ca37e2daac1  mpv.tar.gz" | shasum -a 256 -c -
+          tar -xzf mpv.tar.gz
+          mkdir -p "$app/Frameworks"
+          cp "$mpv"/*.dylib "$app/Frameworks/"
+          for f in "$app/Frameworks"/*.dylib; do
+            lipo -archs "$f" | grep -q x86_64 && lipo -archs "$f" | grep -q arm64
+            codesign --force --sign - "$f"
+          done
+          otool -l "$app/MacOS/kuro" | grep -A2 LC_RPATH | grep -q '@executable_path/../Frameworks'
           # ikona z loga
           brew install librsvg >/dev/null
           set=kuro.iconset; mkdir -p $set
@@ -209,8 +223,15 @@ jobs:
           app=/Applications/Kuro.app; [ -d "$app" ] || app="$HOME/Applications/Kuro.app"
           test -x "$app/Contents/MacOS/kuro"
           lipo -archs "$app/Contents/MacOS/kuro" | grep -q x86_64   # i pro Intel Macy
+          # mpv se nesmí instalovat do systému: test ověří přibalenou knihovnu
+          if ls /opt/homebrew/lib/libmpv* /usr/local/lib/libmpv* /opt/local/lib/libmpv* 2>/dev/null; then exit 1; fi
+          test -e "$app/Contents/Frameworks/libmpv.dylib"
           KURO_SMOKE=1 "$app/Contents/MacOS/kuro" | tee smoke.txt
           grep -q "mpv ok" smoke.txt
+          # Intel verze (přes Rosettu)
+          softwareupdate --install-rosetta --agree-to-license >/dev/null 2>&1 || true
+          KURO_SMOKE=1 arch -x86_64 "$app/Contents/MacOS/kuro" | tee smoke-x86.txt
+          grep -q "mpv ok" smoke-x86.txt
           bash desktop/install/macos.sh --uninstall
           test ! -e "$app"
 
@@ -255,9 +276,9 @@ jobs:
           **Jedním příkazem** (umí i aktualizaci a odinstalaci):
           - Windows (PowerShell): `irm https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/windows.ps1 | iex`
           - Linux: `curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/linux.sh | bash`
-          - macOS 11+ (Intel i Apple Silicon): `curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/macos.sh | bash`
+          - macOS 11+ (Intel i Apple Silicon, mpv je uvnitř): `curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/macos.sh | bash`
 
-          Ručně: `kuro-windows-x64.zip` (mpv je uvnitř), `kuro-linux-x64.zip` a `kuro-macos.zip` (potřebují knihovnu mpv).
+          Ručně: `kuro-windows-x64.zip` a `kuro-macos.zip` (mpv je uvnitř), `kuro-linux-x64.zip` (potřebuje knihovnu mpv).
           Návod: https://github.com/ItsCr4zyyy/Kuro/blob/main/docs/desktop.md
           EOF
           cat notes.md

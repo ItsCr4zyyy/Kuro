@@ -2,6 +2,11 @@ fn main() {
     slint_build::compile("ui/app.slint").unwrap();
     #[cfg(windows)]
     windows::resources();
+    // macOS: knihovny přibalené v Kuro.app/Contents/Frameworks (libmpv a její závislosti)
+    // se navzájem odkazují přes @rpath — tohle jim řekne, kde hledat.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path/../Frameworks");
+    }
 }
 
 /// Windows: ikona Kuro a údaje o verzi přímo v kuro.exe (Průzkumník, hlavní panel, Aplikace).

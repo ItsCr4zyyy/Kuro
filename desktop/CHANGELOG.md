@@ -4,6 +4,10 @@ Při vydání nové verze sem přidej sekci `## X.Y.Z` (stejné číslo jako v `
 Workflow ji vloží na začátek vydání na GitHubu a aplikace ji ukáže u nalezené aktualizace.
 Bez sekce pro vydávanou verzi build selže.
 
+## 0.1.5
+
+- macOS: přehrávač mpv je přímo v aplikaci. Odpadá instalace přes MacPorts nebo Homebrew i potřeba Xcode, takže Kuro jde nainstalovat i na starší Macy s macOS 11 a 12 (Intel i Apple Silicon).
+
 ## 0.1.4
 
 - Záložky Filmy, Seriály a Anime jako na Androidu. Ukážou se jen druhy zapnuté v nastavení.
