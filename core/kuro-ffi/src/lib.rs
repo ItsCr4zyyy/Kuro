@@ -17,9 +17,11 @@ use kuro_core::providers::{Provider as _, Webshare};
 use kuro_core::storage::{Budget, Db, Event, StoredTitle, Target, DAY_MS};
 
 mod error;
+mod sync;
 mod types;
 
 pub use error::{KuroError, Result};
+pub use sync::*;
 pub use types::*;
 
 uniffi::setup_scaffolding!();
@@ -47,6 +49,7 @@ pub struct KuroCore {
     /// Všichni provideři (Webshare, Přehraj.to, Hellspy) pro přehrání podle id.
     providers: Vec<Arc<dyn kuro_core::providers::Provider>>,
     finder: StreamFinder,
+    sync: sync::SyncState,
 }
 
 fn ep(v: i32) -> u16 {
@@ -80,6 +83,7 @@ impl KuroCore {
             webshare,
             providers,
             finder,
+            sync: Default::default(),
         }))
     }
 

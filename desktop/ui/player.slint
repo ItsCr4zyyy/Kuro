@@ -97,6 +97,9 @@ export component PlayerPage inherits Rectangle {
         triggered => { root.controls = false; }
     }
 
+    changed controls => { AppState.cursor-visible(root.controls || root.tracks-open); }
+    changed tracks-open => { AppState.cursor-visible(root.controls || root.tracks-open); }
+
     function poke() {
         root.controls = true;
         hide-timer.restart();

@@ -10,6 +10,7 @@ pub mod meta;
 pub mod providers;
 pub mod recommend;
 pub mod storage;
+pub mod sync;
 pub mod text;
 pub mod time;
 

@@ -29,6 +29,10 @@ pub enum Error {
     #[error("nenalezeno")]
     NotFound,
 
+    /// Synchronizace s druhým zařízením (síť, párování).
+    #[error("{0}")]
+    Sync(String),
+
     #[error("neočekávaná odpověď: {0}")]
     BadResponse(String),
 

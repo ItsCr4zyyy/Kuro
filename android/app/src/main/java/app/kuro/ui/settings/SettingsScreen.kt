@@ -178,6 +178,8 @@ fun SettingsScreen(onLogin: () -> Unit) {
             }
         }
 
+        SyncSection()
+
         Group("Paměť") {
             Text("Kolik titulů si Kuro pamatuje", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -370,7 +372,7 @@ private fun ProviderRow(name: String, note: String, checked: Boolean, onChecked:
 }
 
 @Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
+internal fun Group(title: String, content: @Composable () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)

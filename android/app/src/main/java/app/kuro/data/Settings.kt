@@ -49,7 +49,27 @@ class Settings(context: Context) {
         // Výchozí: anime skryté — kdo chce, zapne si ho v nastavení.
         get() = prefs.getStringSet(KEY_HIDDEN_CONTENT, setOf(ContentKind.ANIME.name)).orEmpty()
             .mapNotNull { n -> ContentKind.entries.find { it.name == n } }.toSet()
-        set(v) = prefs.edit { putStringSet(KEY_HIDDEN_CONTENT, v.map { it.name }.toSet()) }
+        set(v) = prefs.edit {
+            putStringSet(KEY_HIDDEN_CONTENT, v.map { it.name }.toSet())
+            putLong(KEY_CONTENT_AT, System.currentTimeMillis())
+        }
+
+    /** Kdy se naposledy změnilo, co se ukazuje (ms) — při synchronizaci s počítačem vyhrává novější. */
+    val contentAt: Long get() = prefs.getLong(KEY_CONTENT_AT, 0L)
+
+    /** Nastavení sdílená s počítačem (stejné klíče jako v Kuro pro počítač). */
+    fun toSync(): Map<String, String> = mapOf(KEY_HIDDEN_CONTENT to hiddenContent.joinToString(",") { it.name })
+
+    /** Novější nastavení z počítače; čas změny se převezme, ať se nepřepisují tam a zpátky. */
+    fun applySync(map: Map<String, String>, at: Long) {
+        val raw = map[KEY_HIDDEN_CONTENT] ?: return
+        val hidden = raw.split(',').mapNotNull { n -> ContentKind.entries.find { it.name == n.trim() } }.toSet()
+        if (hidden.size >= ContentKind.entries.size) return
+        prefs.edit {
+            putStringSet(KEY_HIDDEN_CONTENT, hidden.map { it.name }.toSet())
+            putLong(KEY_CONTENT_AT, at)
+        }
+    }
 
     /**
      * Webshare je nově ve výchozím stavu vypnutý. Kdo už je přihlášený a
@@ -100,5 +120,6 @@ class Settings(context: Context) {
         private const val KEY_WIFI_ONLY = "download_wifi_only"
         private const val KEY_DISABLED_PROVIDERS = "disabled_providers"
         private const val KEY_HIDDEN_CONTENT = "hidden_content"
+        private const val KEY_CONTENT_AT = "content_at"
     }
 }

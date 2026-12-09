@@ -105,6 +105,15 @@ CREATE TABLE watchlist (
     added_at    INTEGER NOT NULL
 );
 
+-- Odebrané z oblíbených (podle IMDb ID, titul se mezitím může smazat):
+-- synchronizace s druhým zařízením podle toho pozná, že ho nemá vracet.
+CREATE TABLE watchlist_removed (
+    kind        TEXT    NOT NULL,
+    imdb_id     TEXT    NOT NULL,
+    removed_at  INTEGER NOT NULL,
+    PRIMARY KEY (kind, imdb_id)
+) WITHOUT ROWID;
+
 -- Rozkoukané pozice a zároveň historie. Film má season = episode = 0.
 CREATE TABLE progress (
     title_id    INTEGER NOT NULL REFERENCES title(id) ON DELETE CASCADE,

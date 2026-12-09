@@ -6,6 +6,7 @@ mod images;
 mod instance;
 mod mpv;
 mod settings;
+mod sync;
 mod update;
 mod window_state;
 
@@ -73,6 +74,10 @@ struct App {
     home_gen: Cell<u64>,
     /// Stav okna před celou obrazovkou (ukládá se místo ní).
     fullscreen_from: Cell<Option<window_state::WindowState>>,
+    /// Synchronizace s telefonem (vlákno na pozadí).
+    sync: Arc<sync::SyncCtl>,
+    /// Uživatel chce přihlášení z telefonu.
+    want_login: Cell<bool>,
 }
 
 thread_local! {
@@ -844,7 +849,12 @@ fn close_player(a: &App) {
         st(&ui).set_fullscreen(false);
         a.fullscreen_from.set(None);
     }
+    set_cursor_visible(&ui, true);
     st(&ui).set_page(Page::Detail);
+    // Nová pozice → poslat do telefonu (když je spárovaný a poblíž).
+    if a.core.sync_peers().is_ok_and(|p| !p.is_empty()) {
+        a.sync.run_now(false);
+    }
     // Pozice a "další díl" v detailu podle toho, co se právě dívalo.
     let id = a.detail.borrow().as_ref().map(|d| d.card.id);
     if let Some(id) = id {
@@ -943,6 +953,165 @@ fn ws_login(a: &App, user: String, pass: String) {
             Err(e) => st(&ui).set_ws_error(s(format!("Přihlášení se nepovedlo ({}).", format::error_text(&e))))
         }
     });
+}
+
+/// Po změně toho, co se ukazuje (Filmy/Seriály/Anime): nastavení a domov znovu.
+fn content_changed(a: &App) {
+    settings_ui(a);
+    // Domov se načte znovu, ať odpovídá; skrytá záložka → "Domů".
+    a.home_cache.borrow_mut().clear();
+    if section_content(a.section.get()).is_some_and(|c| !a.settings.borrow().shows(c)) {
+        a.section.set(SECTION_ALL);
+        st(&a.ui()).set_section(SECTION_ALL);
+    }
+    st(&a.ui()).set_rows(model(vec![]));
+    load_home(a);
+}
+
+// --- synchronizace s telefonem ---------------------------------------------------
+
+/// Stav počítače pro vlákno synchronizace (po každé změně nastavení / žádosti o přihlášení).
+fn sync_push_local(a: &App) {
+    let (settings, settings_at) = a.settings.borrow().to_sync();
+    a.sync.set_local(kuro_ffi::SyncLocal {
+        name: sync::device_name(),
+        settings,
+        settings_at,
+        want_login: a.want_login.get() && !a.core.is_webshare_logged_in(),
+    });
+}
+
+fn sync_peers_ui(a: &App) {
+    let peers = a.core.sync_peers().unwrap_or_default();
+    let rows = peers
+        .iter()
+        .map(|p| {
+            let note = if p.incoming && p.last_sync == 0 {
+                "čeká, až se ozve (Kuro tam musí být otevřené ve stejné síti)".to_owned()
+            } else {
+                sync::ago(p.last_sync)
+            };
+            SyncPeerRow { id: s(&p.id), name: s(&p.name), note: s(note) }
+        })
+        .collect();
+    st(&a.ui()).set_sync_peers(model(rows));
+}
+
+/// Poslouchat v síti, když je spárovaný počítač, který se má ozvat sem (tenhle zadal jeho kód).
+fn sync_serve_update(a: &App) {
+    let incoming = a.core.sync_peers().is_ok_and(|p| p.iter().any(|p| p.incoming));
+    if !incoming {
+        a.core.sync_serve_stop();
+        return;
+    }
+    let host = sync::Host {
+        ctl: a.sync.clone(),
+        done: Box::new(|res| {
+            let _ = slint::invoke_from_event_loop(move || {
+                let a = app();
+                match res {
+                    Ok(r) => {
+                        let round = kuro_ffi::SyncRound { results: vec![r], errors: vec![], paired: None, found: vec![] };
+                        sync_round(&a, sync::RoundOutcome { round, user: false });
+                    }
+                    Err(e) => st(&a.ui()).set_sync_status(s(format!("Synchronizace se nepovedla: {e}"))),
+                }
+            });
+        }),
+    };
+    if let Err(e) = a.core.clone().sync_serve_start(Arc::new(host)) {
+        st(&a.ui()).set_sync_status(s(format!("Čekání na druhý počítač nejde spustit: {}", format::error_text(&e))));
+    }
+}
+
+fn sync_pair(a: &App) {
+    let ui = a.ui();
+    let Ok(offer) = a.core.sync_offer_new(sync::device_name()) else { return };
+    let Some(qr) = sync::qr_image(&offer.qr) else { return };
+    st(&ui).set_sync_qr(qr);
+    st(&ui).set_sync_code(s(&offer.code));
+    st(&ui).set_sync_status(s(""));
+    st(&ui).set_sync_pairing(true);
+    a.sync.set_pairing(true);
+}
+
+/// Výsledek kola synchronizace (ve vlákně UI).
+fn sync_round(a: &App, out: sync::RoundOutcome) {
+    let ui = a.ui();
+    let state = st(&ui);
+    state.set_sync_busy(false);
+    let r = &out.round;
+    if r.paired.is_some() {
+        a.sync.set_pairing(false);
+        state.set_sync_pairing(false);
+    }
+    let mut changed = false;
+    let mut got_login = false;
+    let mut lines = Vec::new();
+    for res in &r.results {
+        if let Some(map) = &res.settings {
+            a.settings.borrow_mut().apply_sync(map, res.settings_at);
+            content_changed(a);
+        }
+        if let Some(token) = &res.login {
+            got_login = true;
+            a.settings.borrow().set_token(Some(token));
+            a.core.set_webshare_token(Some(token.clone()));
+            a.settings.borrow_mut().set_provider(Provider::Webshare, true);
+            apply_providers(a);
+            settings_ui(a);
+            refresh_account(a);
+        }
+        let n = res.titles + res.watchlist + res.watchlist_removed + res.progress;
+        changed |= n > 0;
+        let mut what = Vec::new();
+        if res.watchlist > 0 {
+            what.push(sync::count(res.watchlist, "oblíbený", "oblíbené", "oblíbených"));
+        }
+        if res.watchlist_removed > 0 {
+            let n = res.watchlist_removed;
+            what.push(sync::count(n, "odebraný z oblíbených", "odebrané z oblíbených", "odebraných z oblíbených"));
+        }
+        if res.progress > 0 {
+            what.push(sync::count(res.progress, "pozice", "pozice", "pozic"));
+        }
+        lines.push(if what.is_empty() {
+            format!("Synchronizováno s {} (nic nového).", res.peer_name)
+        } else {
+            format!("Synchronizováno s {}: nově {}.", res.peer_name, what.join(", "))
+        });
+    }
+    if a.want_login.get() && (got_login || !r.results.is_empty()) {
+        a.want_login.set(false);
+        state.set_ws_phone_waiting(false);
+        if !got_login {
+            state.set_ws_error(s("Telefon není přihlášený k Webshare. Přihlas se v něm, nebo tady jménem a heslem."));
+        }
+    }
+    for e in &r.errors {
+        lines.push(format!("Synchronizace se nepovedla: {e}"));
+    }
+    if lines.is_empty() && out.user && r.found.is_empty() {
+        lines.push("Telefon se nenašel. Je v něm Kuro otevřené a ve stejné Wi-Fi?".to_owned());
+        state.set_sync_ask_address(true);
+    }
+    if !r.results.is_empty() {
+        state.set_sync_ask_address(false);
+    }
+    if let Some(p) = &r.paired {
+        lines.insert(0, format!("Spárováno s {}.", p.name));
+    }
+    if !lines.is_empty() {
+        state.set_sync_status(s(lines.join(" ")));
+    }
+    if changed {
+        refresh_continue(a);
+        if state.get_page() == Page::Library {
+            refresh_library(a);
+        }
+    }
+    sync_peers_ui(a);
+    sync_push_local(a);
 }
 
 fn clean_memory(a: &App) {
@@ -1068,12 +1237,20 @@ fn show_window(ui: &AppWindow) {
     });
 }
 
+fn set_cursor_visible(ui: &AppWindow, on: bool) {
+    use slint::winit_030::WinitWindowAccessor;
+    ui.window().with_winit_window(|w| w.set_cursor_visible(on));
+}
+
 fn save_window(a: &App) {
     window_state::store(&a.data_dir, a.ui().window(), a.fullscreen_from.get());
 }
 
 fn data_dir() -> PathBuf {
-    let dir = dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("Kuro");
+    // KURO_DATA_DIR: jiná složka s daty (testy, druhý profil).
+    let dir = std::env::var_os("KURO_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("Kuro"));
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
@@ -1155,6 +1332,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         home_cache: RefCell::new(Default::default()),
         home_gen: Cell::new(0),
         fullscreen_from: Cell::new(None),
+        sync: sync::SyncCtl::new(),
+        want_login: Cell::new(false),
     });
     APP.with(|a| *a.borrow_mut() = Some(the_app.clone()));
 
@@ -1199,6 +1378,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     settings_ui(&the_app);
     wire_callbacks(&ui);
     load_home(&the_app);
+    sync_push_local(&the_app);
+    sync_peers_ui(&the_app);
+    if !smoke {
+        the_app.sync.start(the_app.core.clone(), |out| {
+            let _ = slint::invoke_from_event_loop(move || sync_round(&app(), out));
+        });
+        sync_serve_update(&the_app);
+    }
 
     // Kouřový test pro CI a instalační skripty: okno se otevře, vykreslí a po
     // pár sekundách zavře. Výsledek (hlavně jestli se načetlo mpv) jde na výstup.
@@ -1290,15 +1477,63 @@ fn wire_callbacks(ui: &AppWindow) {
         let a = app();
         let Some(c) = settings::Content::ALL.get(i as usize).copied() else { return };
         a.settings.borrow_mut().set_shown(c, on);
-        settings_ui(&a);
-        // Domov se načte znovu, ať odpovídá; skrytá záložka → "Domů".
-        a.home_cache.borrow_mut().clear();
-        if section_content(a.section.get()).is_some_and(|c| !a.settings.borrow().shows(c)) {
-            a.section.set(SECTION_ALL);
-            st(&a.ui()).set_section(SECTION_ALL);
+        content_changed(&a);
+        sync_push_local(&a);
+    });
+    state.on_sync_pair(|| sync_pair(&app()));
+    state.on_sync_cancel(|| {
+        let a = app();
+        a.core.sync_offer_cancel();
+        a.sync.set_pairing(false);
+        st(&a.ui()).set_sync_pairing(false);
+    });
+    state.on_sync_now(|| {
+        let a = app();
+        st(&a.ui()).set_sync_busy(true);
+        st(&a.ui()).set_sync_status(s(""));
+        a.sync.run_now(true);
+    });
+    state.on_sync_unpair(|id| {
+        let a = app();
+        let _ = a.core.sync_unpair(id.to_string());
+        sync_peers_ui(&a);
+        sync_serve_update(&a);
+        st(&a.ui()).set_sync_status(s(""));
+    });
+    state.on_sync_accept(|code| {
+        let a = app();
+        let ui = a.ui();
+        match a.core.sync_pair_accept(code.to_string()) {
+            Ok(_) => {
+                st(&ui).set_sync_entering(false);
+                st(&ui).set_sync_status(s(
+                    "Spárováno. Až bude Kuro na druhém počítači otevřené (ve stejné síti), synchronizuje se samo.",
+                ));
+                sync_peers_ui(&a);
+                sync_serve_update(&a);
+            }
+            Err(e) => st(&ui).set_sync_status(s(format!("Kód nejde použít: {}", format::error_text(&e)))),
         }
-        st(&a.ui()).set_rows(model(vec![]));
-        load_home(&a);
+    });
+    state.on_sync_address(|addr| {
+        let a = app();
+        a.sync.set_address(Some(addr.trim().to_owned()));
+        st(&a.ui()).set_sync_busy(true);
+        a.sync.run_now(true);
+    });
+    state.on_ws_login_phone(|| {
+        let a = app();
+        a.want_login.set(true);
+        st(&a.ui()).set_ws_error(s(""));
+        st(&a.ui()).set_ws_phone_waiting(true);
+        sync_push_local(&a);
+        a.sync.run_now(false);
+    });
+    state.on_ws_login_phone_cancel(|| {
+        let a = app();
+        a.want_login.set(false);
+        st(&a.ui()).set_ws_phone_waiting(false);
+        sync_push_local(&a);
     });
     state.on_set_max_titles(|n| {
         let a = app();
@@ -1415,6 +1650,7 @@ fn wire_callbacks(ui: &AppWindow) {
         }
     });
     state.on_close_player(|| close_player(&app()));
+    state.on_cursor_visible(|on| set_cursor_visible(&app().ui(), on));
     state.on_toggle_fullscreen(|| {
         let a = app();
         let ui = a.ui();

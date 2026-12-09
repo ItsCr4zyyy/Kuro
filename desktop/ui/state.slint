@@ -25,6 +25,12 @@ export struct CardRow {
     cards: [Card],
 }
 
+export struct SyncPeerRow {
+    id: string,
+    name: string,
+    note: string,
+}
+
 export struct ContinueItem {
     id: int,
     title: string,
@@ -170,6 +176,8 @@ export global AppState {
     callback seek-by(float);
     callback close-player();
     callback toggle-fullscreen();
+    // Schová/ukáže kurzor hned (mouse-cursor se v Slintu projeví až při pohybu myši).
+    callback cursor-visible(bool);
     callback select-audio(int);
     callback select-sub(int);
 
@@ -185,6 +193,26 @@ export global AppState {
     callback set-provider(int, bool);
     callback ws-login(string, string);
     callback ws-logout();
+    // Přihlášení přes spárovaný telefon (čeká, až se telefon ozve).
+    in property <bool> ws-phone-waiting;
+    callback ws-login-phone();
+    callback ws-login-phone-cancel();
+    // Synchronizace s telefonem
+    in property <[SyncPeerRow]> sync-peers;
+    in property <bool> sync-pairing;
+    in property <image> sync-qr;
+    in property <string> sync-code;
+    in property <string> sync-status;
+    in property <bool> sync-busy;
+    in property <bool> sync-ask-address;
+    callback sync-pair();
+    callback sync-cancel();
+    callback sync-now();
+    callback sync-unpair(string);
+    callback sync-address(string);
+    // Zadání kódu z jiného počítače
+    in-out property <bool> sync-entering;
+    callback sync-accept(string);
     in property <bool> show-movies;
     in property <bool> show-series;
     in property <bool> show-anime;

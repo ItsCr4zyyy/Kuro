@@ -25,6 +25,8 @@ mediarouter = "1.8.1"
 androidxMedia = "1.7.1"
 # Rozmazání pod stavovou lištou (1.7.2: novější chtějí compileSdk 37).
 haze = "1.7.2"
+# Skenování QR kódu při párování s počítačem (Apache 2.0, bez služeb Google).
+zxingEmbedded = "4.3.0"
 
 [libraries]
 junit = { module = "junit:junit", version.ref = "junit" }
@@ -51,6 +53,7 @@ cast-framework = { module = "com.google.android.gms:play-services-cast-framework
 mediarouter = { module = "androidx.mediarouter:mediarouter", version.ref = "mediarouter" }
 androidx-media = { module = "androidx.media:media", version.ref = "androidxMedia" }
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
+zxing-embedded = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxingEmbedded" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

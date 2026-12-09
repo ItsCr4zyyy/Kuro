@@ -4,6 +4,13 @@ Při vydání nové verze sem přidej sekci `## X.Y.Z` (stejné číslo jako v `
 Workflow ji vloží na začátek vydání na GitHubu a aplikace ji ukáže u nalezené aktualizace.
 Bez sekce pro vydávanou verzi build selže.
 
+## 0.1.6
+
+- Synchronizace s telefonem a s dalšími počítači ve stejné Wi-Fi: spárování QR kódem, pak se samy přenášejí oblíbené, rozkoukané a nastavení zobrazeného obsahu.
+- Když se na obou zařízeních koukalo na totéž, zůstane to, co je dál.
+- Přihlášení k Webshare přes spárovaný telefon nebo počítač.
+- Kurzor se v přehrávači schová spolu s ovládáním.
+
 ## 0.1.5
 
 - macOS: přehrávač mpv je přímo v aplikaci. Odpadá instalace přes MacPorts nebo Homebrew i potřeba Xcode, takže Kuro jde nainstalovat i na starší Macy s macOS 11 a 12 (Intel i Apple Silicon).

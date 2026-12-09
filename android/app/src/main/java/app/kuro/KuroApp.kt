@@ -1,11 +1,14 @@
 package app.kuro
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import androidx.core.content.edit
 import app.kuro.core.KuroCore
 import app.kuro.data.Settings
 import app.kuro.data.TokenVault
 import app.kuro.download.Downloads
+import app.kuro.sync.SyncManager
 import app.kuro.work.MaintenanceWorker
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -28,6 +31,10 @@ class KuroApp : Application(), SingletonImageLoader.Factory {
     lateinit var settings: Settings
         private set
 
+    /** Synchronizace s Kuro na počítači (jen když je aplikace vidět). */
+    lateinit var sync: SyncManager
+        private set
+
     /** Přehrávání na televizi (Cast / DLNA); vzniká až při prvním použití. */
     val tv by lazy { app.kuro.tv.TvManager(this, core) }
 
@@ -47,6 +54,22 @@ class KuroApp : Application(), SingletonImageLoader.Factory {
         core.setWebshareToken(vault.load(TokenVault.WEBSHARE))
         settings.keepWebshareForLoggedIn(core.isWebshareLoggedIn())
         core.setDisabledProviders(settings.disabledProviders.toList())
+
+        sync = SyncManager(this)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var started = 0
+            override fun onActivityStarted(activity: Activity) {
+                if (started++ == 0) sync.setForeground(true)
+            }
+            override fun onActivityStopped(activity: Activity) {
+                if (--started == 0) sync.setForeground(false)
+            }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
 
         MaintenanceWorker.schedule(this)
         Downloads.resumePending(this)

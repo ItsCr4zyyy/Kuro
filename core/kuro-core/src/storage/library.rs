@@ -70,8 +70,18 @@ impl Db {
         self.with(|c| {
             if on {
                 c.execute("INSERT OR IGNORE INTO watchlist (title_id, added_at) VALUES (?1, ?2)", params![title_id, now])?;
-            } else {
-                c.execute("DELETE FROM watchlist WHERE title_id = ?1", [title_id])?;
+                c.execute(
+                    "DELETE FROM watchlist_removed WHERE (kind, imdb_id) = (SELECT kind, imdb_id FROM title WHERE id = ?1)",
+                    [title_id],
+                )?;
+            } else if c.execute("DELETE FROM watchlist WHERE title_id = ?1", [title_id])? > 0 {
+                // Pamatovat si odebrání, ať ho synchronizace z druhého zařízení nevrátí.
+                c.execute(
+                    "INSERT INTO watchlist_removed (kind, imdb_id, removed_at)
+                     SELECT kind, imdb_id, ?2 FROM title WHERE id = ?1
+                     ON CONFLICT (kind, imdb_id) DO UPDATE SET removed_at = excluded.removed_at",
+                    params![title_id, now],
+                )?;
             }
             Ok(())
         })?;

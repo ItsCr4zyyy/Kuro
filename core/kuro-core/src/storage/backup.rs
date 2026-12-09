@@ -30,6 +30,9 @@ pub struct Backup {
     pub titles: Vec<BackupTitle>,
     #[serde(default)]
     pub watchlist: Vec<BackupWatch>,
+    /// Odebrané z oblíbených (`added_at` = kdy). Synchronizace podle nich maže i na druhé straně.
+    #[serde(default)]
+    pub watchlist_removed: Vec<BackupWatch>,
     #[serde(default)]
     pub progress: Vec<BackupProgress>,
     #[serde(default)]
@@ -107,6 +110,8 @@ pub struct RestoreReport {
     pub titles: u32,
     pub watchlist: u32,
     pub progress: u32,
+    /// Kolik oblíbených se odebralo (jen synchronizace; záloha nic nemaže, dokud v ní není odebrání).
+    pub watchlist_removed: u32,
 }
 
 fn valid_kind(k: &str) -> bool {
@@ -116,8 +121,19 @@ fn valid_kind(k: &str) -> bool {
 impl Db {
     /// Celá knihovna jako JSON.
     pub fn export_backup(&self, settings: HashMap<String, String>) -> Result<String> {
+        let backup = self.export(settings, true)?;
+        serde_json::to_string(&backup).map_err(|e| Error::BadResponse(format!("záloha: {e}")))
+    }
+
+    /// Knihovna pro synchronizaci: jako záloha, ale bez posledních hledání
+    /// (ty patří k zařízení a smazané by se jinak vracely).
+    pub(crate) fn export_for_sync(&self, settings: HashMap<String, String>) -> Result<Backup> {
+        self.export(settings, false)
+    }
+
+    fn export(&self, settings: HashMap<String, String>, with_searches: bool) -> Result<Backup> {
         let now = self.now();
-        let backup = self.with(|c| {
+        self.with(|c| {
             // Oblíbené, rozkoukané, stažené + nejzajímavější otevírané.
             let mut stmt = c.prepare(&format!(
                 "SELECT kind, imdb_id, title_orig, title_cs, aliases, year, poster, background, rating, genres,
@@ -178,10 +194,18 @@ impl Db {
                 .query_map([], |r| Ok(BackupTaste { feature: r.get(0)?, score: r.get(1)?, score_at: r.get(2)? }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
 
-            let searches = c
-                .prepare("SELECT query, at FROM search_recent ORDER BY at DESC LIMIT 50")?
-                .query_map([], |r| Ok(BackupSearch { query: r.get(0)?, at: r.get(1)? }))?
+            let watchlist_removed = c
+                .prepare("SELECT kind, imdb_id, removed_at FROM watchlist_removed")?
+                .query_map([], |r| Ok(BackupWatch { kind: r.get(0)?, imdb_id: r.get(1)?, added_at: r.get(2)? }))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
+
+            let searches = if with_searches {
+                c.prepare("SELECT query, at FROM search_recent ORDER BY at DESC LIMIT 50")?
+                    .query_map([], |r| Ok(BackupSearch { query: r.get(0)?, at: r.get(1)? }))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+            } else {
+                Vec::new()
+            };
 
             Ok(Backup {
                 format: BACKUP_FORMAT.into(),
@@ -189,13 +213,13 @@ impl Db {
                 created_at: now,
                 titles,
                 watchlist,
+                watchlist_removed,
                 progress,
                 taste,
                 searches,
                 settings,
             })
-        })?;
-        serde_json::to_string(&backup).map_err(|e| Error::BadResponse(format!("záloha: {e}")))
+        })
     }
 
     /// Načte zálohu a doplní ji do knihovny. Vrací souhrn a nastavení ze zálohy.
@@ -208,9 +232,29 @@ impl Db {
         if b.version > BACKUP_VERSION {
             return Err(Error::BadResponse("záloha je z novější verze Kura — aktualizuj aplikaci".into()));
         }
+        let settings = b.settings.clone();
+        Ok((self.import(&b, None)?, settings))
+    }
+
+    /// Doplní knihovnu z cizí zálohy / druhého zařízení.
+    ///
+    /// `conflict_since` (synchronizace): čas poslední výměny s tím zařízením.
+    /// Pozici, která se od té doby změnila na obou stranách (zapomenutá
+    /// synchronizace), vyhrává ta, která je dál — dokoukané před rozkoukaným,
+    /// pak delší pozice; u seriálu se v Pokračovat nabídne vzdálenější díl.
+    /// Jinak (a u zálohy) vyhrává novější záznam.
+    pub(crate) fn import(&self, b: &Backup, conflict_since: Option<i64>) -> Result<RestoreReport> {
         let now = self.now();
-        let report = self.with(|c| {
+        self.with(|c| {
             let tx = c.transaction()?;
+            // Tituly, u kterých se tady od poslední výměny něco dívalo (před importem).
+            let touched_here: std::collections::HashSet<i64> = match conflict_since {
+                Some(since) => tx
+                    .prepare("SELECT DISTINCT title_id FROM progress WHERE updated_at > ?1")?
+                    .query_map([since], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?,
+                None => Default::default(),
+            };
             let mut report = RestoreReport::default();
             let mut ids: HashMap<(String, String), i64> = HashMap::new();
 
@@ -266,23 +310,83 @@ impl Db {
 
             for w in &b.watchlist {
                 let Some(id) = ids.get(&(w.kind.clone(), w.imdb_id.clone())) else { continue };
+                // Tady odebrané později, než ho tam přidali → nevracet.
+                let removed_at: Option<i64> = tx
+                    .query_row(
+                        "SELECT removed_at FROM watchlist_removed WHERE kind = ?1 AND imdb_id = ?2",
+                        params![w.kind, w.imdb_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if removed_at.is_some_and(|at| at >= w.added_at) {
+                    continue;
+                }
+                tx.execute("DELETE FROM watchlist_removed WHERE kind = ?1 AND imdb_id = ?2", params![w.kind, w.imdb_id])?;
                 report.watchlist +=
                     tx.execute("INSERT OR IGNORE INTO watchlist (title_id, added_at) VALUES (?1, ?2)", params![id, w.added_at])?
                         as u32;
             }
 
+            for r in b.watchlist_removed.iter().filter(|r| valid_kind(&r.kind)) {
+                // Odebrané tam po přidání tady → odebrat i tady.
+                report.watchlist_removed += tx.execute(
+                    "DELETE FROM watchlist WHERE added_at <= ?3
+                       AND title_id = (SELECT id FROM title WHERE kind = ?1 AND imdb_id = ?2)",
+                    params![r.kind, r.imdb_id, r.added_at],
+                )? as u32;
+                tx.execute(
+                    "INSERT INTO watchlist_removed (kind, imdb_id, removed_at) VALUES (?1, ?2, ?3)
+                     ON CONFLICT (kind, imdb_id) DO UPDATE SET removed_at = MAX(removed_at, excluded.removed_at)",
+                    params![r.kind, r.imdb_id, r.added_at],
+                )?;
+            }
+
+            let mut conflict_series = std::collections::HashSet::new();
             for p in &b.progress {
                 let Some(id) = ids.get(&(p.kind.clone(), p.imdb_id.clone())) else { continue };
+                if p.kind == "series" && conflict_since.is_some_and(|s| p.updated_at > s) && touched_here.contains(id) {
+                    conflict_series.insert(*id);
+                }
                 // Novější pozice vyhrává (záloha ze starého telefonu nepřepíše novou).
+                // Změna na obou stranách od poslední výměny → vyhrává ta, co je dál.
                 report.progress += tx.execute(
                     "INSERT INTO progress (title_id, season, episode, position_ms, duration_ms, finished, updated_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                      ON CONFLICT (title_id, season, episode) DO UPDATE SET
                          position_ms = excluded.position_ms, duration_ms = excluded.duration_ms,
-                         finished = excluded.finished, updated_at = excluded.updated_at
-                     WHERE excluded.updated_at > progress.updated_at",
-                    params![id, p.season, p.episode, p.position_ms, p.duration_ms, p.finished, p.updated_at],
+                         finished = excluded.finished, updated_at = MAX(progress.updated_at, excluded.updated_at)
+                     WHERE CASE
+                         WHEN ?8 IS NOT NULL AND progress.updated_at > ?8 AND excluded.updated_at > ?8
+                             THEN excluded.finished > progress.finished
+                                  OR (excluded.finished = progress.finished AND excluded.position_ms > progress.position_ms)
+                         ELSE excluded.updated_at > progress.updated_at
+                     END",
+                    params![id, p.season, p.episode, p.position_ms, p.duration_ms, p.finished, p.updated_at, conflict_since],
                 )? as u32;
+            }
+
+            // Seriál sledovaný na obou zařízeních: v Pokračovat má být vzdálenější díl
+            // (Pokračovat bere u titulu poslední pozici → vzdálenější díl dostane nejnovější čas).
+            for id in conflict_series {
+                let since = conflict_since.unwrap_or_default();
+                let far: Option<(u16, u16, i64)> = tx
+                    .query_row(
+                        "SELECT season, episode, updated_at FROM progress
+                         WHERE title_id = ?1 AND updated_at > ?2 ORDER BY season DESC, episode DESC LIMIT 1",
+                        params![id, since],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .optional()?;
+                let latest: i64 =
+                    tx.query_row("SELECT MAX(updated_at) FROM progress WHERE title_id = ?1", [id], |r| r.get(0))?;
+                if let Some((season, episode, at)) = far {
+                    if at < latest {
+                        tx.execute(
+                            "UPDATE progress SET updated_at = ?4 WHERE title_id = ?1 AND season = ?2 AND episode = ?3",
+                            params![id, season, episode, latest + 1],
+                        )?;
+                    }
+                }
             }
 
             for t in &b.taste {
@@ -300,8 +404,7 @@ impl Db {
 
             tx.commit()?;
             Ok(report)
-        })?;
-        Ok((report, b.settings))
+        })
     }
 }
 
@@ -348,7 +451,7 @@ mod tests {
 
         let b = Db::in_memory_with_clock(|| 2_000).unwrap();
         let (r, s) = b.import_backup(&json).unwrap();
-        assert_eq!(r, RestoreReport { titles: 2, watchlist: 1, progress: 1 });
+        assert_eq!(r, RestoreReport { titles: 2, watchlist: 1, progress: 1, watchlist_removed: 0 });
         assert_eq!(s.get("max_titles").map(String::as_str), Some("3000"));
         let t = b.title_by_imdb(MediaKind::Series, "tt2").unwrap().unwrap();
         let p = b.progress(Target::episode(t.id, 2, 3)).unwrap().unwrap();
@@ -361,6 +464,103 @@ mod tests {
         let (r2, _) = b.import_backup(&json).unwrap();
         assert_eq!(r2, RestoreReport::default());
         assert_eq!(b.progress(Target::episode(t.id, 2, 3)).unwrap().unwrap().position_ms, 900_000);
+    }
+
+    #[test]
+    fn removal_travels_and_wins_over_older_add() {
+        let a = Db::in_memory_with_clock(|| 1_000).unwrap();
+        let ida = a.upsert_cards(&[meta("tt1")]).unwrap()[0];
+        a.set_watchlist(ida, true).unwrap();
+        let b = Db::in_memory_with_clock(|| 2_000).unwrap();
+        b.import(&a.export_for_sync(HashMap::new()).unwrap(), None).unwrap();
+        let idb = b.title_by_imdb(MediaKind::Series, "tt1").unwrap().unwrap().id;
+        assert!(b.in_watchlist(idb).unwrap());
+
+        // B odebere (čas 2000) → A ho po synchronizaci taky nemá.
+        b.set_watchlist(idb, false).unwrap();
+        let r = a.import(&b.export_for_sync(HashMap::new()).unwrap(), None).unwrap();
+        assert_eq!(r.watchlist_removed, 1);
+        assert!(!a.in_watchlist(ida).unwrap());
+        // A pošle starší přidání zpátky → B ho nevrátí.
+        b.import(&a.export_for_sync(HashMap::new()).unwrap(), None).unwrap();
+        assert!(!b.in_watchlist(idb).unwrap());
+
+        // Nové přidání (po odebrání) zase projde.
+        let c = Db::in_memory_with_clock(|| 3_000).unwrap();
+        c.import(&b.export_for_sync(HashMap::new()).unwrap(), None).unwrap();
+        let ids_c = c.upsert_cards(&[meta("tt1")]).unwrap();
+        c.set_watchlist(ids_c[0], true).unwrap();
+        b.import(&c.export_for_sync(HashMap::new()).unwrap(), None).unwrap();
+        assert!(b.in_watchlist(idb).unwrap());
+    }
+
+    /// Zapomenutá synchronizace: obě zařízení se od poslední výměny dívala → vyhrává, co je dál.
+    #[test]
+    fn conflict_keeps_furthest_position() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        use std::sync::Arc;
+        let clock_a = Arc::new(AtomicI64::new(1_000));
+        let ca = clock_a.clone();
+        let a = Db::in_memory_with_clock(move || ca.load(Ordering::SeqCst)).unwrap();
+        let clock_b = Arc::new(AtomicI64::new(1_000));
+        let cb = clock_b.clone();
+        let b = Db::in_memory_with_clock(move || cb.load(Ordering::SeqCst)).unwrap();
+        let film_a = a.upsert_cards(&[movie("tt5")]).unwrap()[0];
+        let film_b = b.upsert_cards(&[movie("tt5")]).unwrap()[0];
+
+        // Po poslední výměně (čas 500): na A daleko (dřív), na B kousek (později).
+        a.save_progress(Target::movie(film_a), 90 * 60_000, 120 * 60_000, None).unwrap();
+        clock_b.store(2_000, Ordering::SeqCst);
+        b.save_progress(Target::movie(film_b), 10 * 60_000, 120 * 60_000, None).unwrap();
+
+        // Bez konfliktu (záloha): novější vyhrává.
+        let plain = Db::in_memory_with_clock(|| 0).unwrap();
+        plain.import(&a.export_for_sync(HashMap::new()).unwrap(), None).unwrap();
+        plain.import(&b.export_for_sync(HashMap::new()).unwrap(), None).unwrap();
+        let t = plain.title_by_imdb(MediaKind::Movie, "tt5").unwrap().unwrap();
+        assert_eq!(plain.progress(Target::movie(t.id)).unwrap().unwrap().position_ms, 10 * 60_000);
+
+        // Synchronizace s poslední výměnou v 500: vyhrává pozice, která je dál.
+        a.import(&b.export_for_sync(HashMap::new()).unwrap(), Some(500)).unwrap();
+        assert_eq!(a.progress(Target::movie(film_a)).unwrap().unwrap().position_ms, 90 * 60_000);
+        b.import(&a.export_for_sync(HashMap::new()).unwrap(), Some(500)).unwrap();
+        assert_eq!(b.progress(Target::movie(film_b)).unwrap().unwrap().position_ms, 90 * 60_000);
+
+        // Po výměně (čas 3000) B pustí film znovu od začátku → novější vyhrává (žádný konflikt).
+        clock_b.store(4_000, Ordering::SeqCst);
+        b.save_progress(Target::movie(film_b), 2 * 60_000, 120 * 60_000, None).unwrap();
+        a.import(&b.export_for_sync(HashMap::new()).unwrap(), Some(3_000)).unwrap();
+        assert_eq!(a.progress(Target::movie(film_a)).unwrap().unwrap().position_ms, 2 * 60_000);
+    }
+
+    /// Seriál na obou zařízeních: Pokračovat nabídne vzdálenější díl, i když se na něj dívalo dřív.
+    #[test]
+    fn conflict_series_continues_with_further_episode() {
+        let a = Db::in_memory_with_clock(|| 1_000).unwrap();
+        let b = Db::in_memory_with_clock(|| 2_000).unwrap();
+        let sa = a.upsert_cards(&[meta("tt7")]).unwrap()[0];
+        let sb = b.upsert_cards(&[meta("tt7")]).unwrap()[0];
+        a.save_progress(Target::episode(sa, 1, 6), 20 * 60_000, 45 * 60_000, None).unwrap();
+        b.save_progress(Target::episode(sb, 1, 2), 20 * 60_000, 45 * 60_000, None).unwrap();
+
+        a.import(&b.export_for_sync(HashMap::new()).unwrap(), Some(0)).unwrap();
+        let cw = a.continue_watching(10).unwrap();
+        assert_eq!(cw.len(), 1);
+        assert_eq!((cw[0].progress.target.season, cw[0].progress.target.episode), (1, 6));
+        // Oba díly zůstanou v historii.
+        assert_eq!(a.title_progress(sa).unwrap().len(), 2);
+    }
+
+    fn movie(id: &str) -> TitleMeta {
+        TitleMeta { kind: MediaKind::Movie, ..meta(id) }
+    }
+
+    #[test]
+    fn sync_export_skips_searches() {
+        let a = Db::in_memory_with_clock(|| 1_000).unwrap();
+        a.add_recent_search("duna").unwrap();
+        assert!(a.export_for_sync(HashMap::new()).unwrap().searches.is_empty());
+        assert!(a.export_backup(HashMap::new()).unwrap().contains("duna"));
     }
 
     #[test]

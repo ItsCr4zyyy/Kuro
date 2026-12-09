@@ -256,35 +256,17 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           merge-multiple: true
-      # Text vydání: co je nového (sekce verze z desktop/CHANGELOG.md), pod čarou instalace.
-      # Aplikace u aktualizace ukazuje jen část nad čarou ("---").
+      # Text vydání: jen co je nového (sekce verze z desktop/CHANGELOG.md), krátce jako dosud.
       - name: Text vydání
         run: |
           ver="${GITHUB_REF_NAME#desktop-v}"
           awk -v v="## $ver" '$0 == v { f = 1; next } /^## / { if (f) exit } f' desktop/CHANGELOG.md \
             | sed -e '/./,$!d' > notes.md
           [ -s notes.md ] || { echo "desktop/CHANGELOG.md nemá sekci ## $ver"; exit 1; }
-          cat >> notes.md <<'EOF'
-
-          ---
-
-          **Instalace.** Pro Android je samostatné vydání `v…` – tohle je pre-release, aby se nepletly.
-
-          **Windows:** stáhni a spusť **`kuro-windows-setup.exe`** (bez práv správce; zástupce na ploše a v nabídce Start, odinstalace v Nastavení → Aplikace).
-          Windows může napoprvé ukázat „Systém Windows ochránil počítač“ (instalátor není podepsaný) → *Další informace* → *Přesto spustit*.
-
-          **Jedním příkazem** (umí i aktualizaci a odinstalaci):
-          - Windows (PowerShell): `irm https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/windows.ps1 | iex`
-          - Linux: `curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/linux.sh | bash`
-          - macOS 11+ (Intel i Apple Silicon, mpv je uvnitř): `curl -fsSL https://raw.githubusercontent.com/ItsCr4zyyy/Kuro/main/desktop/install/macos.sh | bash`
-
-          Ručně: `kuro-windows-x64.zip` a `kuro-macos.zip` (mpv je uvnitř), `kuro-linux-x64.zip` (potřebuje knihovnu mpv).
-          Návod: https://github.com/ItsCr4zyyy/Kuro/blob/main/docs/desktop.md
-          EOF
           cat notes.md
       - uses: softprops/action-gh-release@v2
         with:
-          name: Kuro pro počítač ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
           draft: false
           prerelease: true
           make_latest: false

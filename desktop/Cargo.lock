@@ -2654,6 +2654,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "if-addrs"
+version = "0.13.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b2eeee38fef3aa9b4cc5f1beea8a2444fc00e7377cafae396de3f5c2065e24"
+dependencies = [
+ "libc",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "image"
 version = "0.25.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2887,10 +2897,12 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "futures-util",
+ "if-addrs",
  "md-5",
  "percent-encoding",
  "regex",
  "reqwest",
+ "ring",
  "roxmltree 0.20.0",
  "rusqlite",
  "serde",
@@ -2903,7 +2915,7 @@ dependencies = [
 
 [[package]]
 name = "kuro-desktop"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "dirs",
  "ico",
@@ -2911,6 +2923,7 @@ dependencies = [
  "kuro-core",
  "kuro-ffi",
  "libloading 0.9.1",
+ "qrcode",
  "reqwest",
  "resvg",
  "rfd",
@@ -4087,6 +4100,12 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-error"

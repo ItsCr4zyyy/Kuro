@@ -18,6 +18,11 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +58,13 @@ fun LoginScreen(onDone: () -> Unit) {
     var showPass by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val peers by app.sync.peers.collectAsState()
+    val waiting by app.sync.wantLogin.collectAsState()
+    val syncMessage by app.sync.loginMessage.collectAsState()
+    // Přihlášení dorazilo z počítače → hotovo.
+    LaunchedEffect(waiting) {
+        if (!waiting && app.core.isWebshareLoggedIn()) onDone()
+    }
 
     fun submit() {
         if (user.isBlank() || pass.isEmpty() || busy) return
@@ -111,6 +123,26 @@ fun LoginScreen(onDone: () -> Unit) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Button(onClick = ::submit, enabled = !busy && user.isNotBlank() && pass.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
                 if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Přihlásit")
+            }
+            if (peers.isNotEmpty()) {
+                if (waiting) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.size(12.dp))
+                        Text(
+                            "Čekám na počítač… Otevři na něm Kuro (přihlášené k Webshare) ve stejné Wi-Fi. " +
+                                "Může to trvat až půl minuty.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { app.sync.requestLogin(false) }) { Text("Zrušit") }
+                    }
+                } else {
+                    OutlinedButton(onClick = { app.sync.requestLogin(true) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Přihlásit přes počítač")
+                    }
+                }
+                syncMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
             Spacer(Modifier.height(8.dp))
             androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.Top) {

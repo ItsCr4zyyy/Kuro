@@ -20,7 +20,7 @@ mod prune;
 mod recs;
 mod streams;
 
-pub use backup::RestoreReport;
+pub use backup::{Backup, RestoreReport};
 pub use catalog::{Event, StoredTitle};
 pub use downloads::{Download, DownloadState, DownloadWithTitle};
 pub use library::{ContinueItem, Progress};
@@ -28,7 +28,18 @@ pub use prune::{Budget, PruneReport};
 pub use streams::{CachedStreams, Target};
 
 const SCHEMA: &str = include_str!("schema.sql");
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
+
+/// Migrace: `MIGRATIONS[i]` převede schéma `i + 1` na `i + 2`.
+const MIGRATIONS: &[&str] = &[
+    // 1 → 2: odebrané z oblíbených (synchronizace mezi zařízeními)
+    "CREATE TABLE watchlist_removed (
+        kind        TEXT    NOT NULL,
+        imdb_id     TEXT    NOT NULL,
+        removed_at  INTEGER NOT NULL,
+        PRIMARY KEY (kind, imdb_id)
+    ) WITHOUT ROWID;",
+];
 
 pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -87,8 +98,11 @@ impl Db {
             v if v > SCHEMA_VERSION => {
                 return Err(Error::Db(format!("databáze je z novější verze aplikace (schéma {v})")));
             }
-            // Budoucí migrace: postupně v -> v+1.
-            v => return Err(Error::Db(format!("chybí migrace ze schématu {v}"))),
+            v => {
+                for (i, sql) in MIGRATIONS.iter().enumerate().skip((v - 1) as usize) {
+                    conn.execute_batch(&format!("BEGIN; {sql} PRAGMA user_version = {}; COMMIT;", i + 2))?;
+                }
+            }
         }
 
         let db = Self { conn: Mutex::new(conn), clock };
@@ -162,6 +176,29 @@ mod tests {
         assert!((decayed(4.0, 0, HALF_LIFE_MS) - 2.0).abs() < 1e-9);
         assert!((decayed(4.0, 0, 2 * HALF_LIFE_MS) - 1.0).abs() < 1e-9);
         assert_eq!(decayed(4.0, 100, 50), 4.0, "budoucí čas neroste");
+    }
+
+    #[test]
+    fn migrates_from_schema_1() {
+        let dir = std::env::temp_dir().join(format!("kuro-mig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("kuro.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(&SCHEMA.replace("CREATE TABLE watchlist_removed", "CREATE TABLE unused_removed")).unwrap();
+            c.pragma_update(None, "user_version", 1).unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        db.with(|c| {
+            c.execute("INSERT INTO watchlist_removed VALUES ('movie', 'tt1', 5)", [])?;
+            let v: i32 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            assert_eq!(v, SCHEMA_VERSION);
+            Ok(())
+        })
+        .unwrap();
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

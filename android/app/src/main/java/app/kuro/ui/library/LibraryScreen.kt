@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,14 @@ fun LibraryScreen(onOpen: (Long) -> Unit) {
         favorites = runCatching { core.watchlist() }.getOrDefault(emptyList())
         reloadDownloads()
         onPauseOrDispose {}
+    }
+    // Synchronizace s počítačem něco změnila → načíst znovu.
+    val synced by kuroApp().sync.version.collectAsState()
+    LaunchedEffect(synced) {
+        if (synced > 0) {
+            watching = runCatching { core.continueWatching(50) }.getOrDefault(emptyList())
+            favorites = runCatching { core.watchlist() }.getOrDefault(emptyList())
+        }
     }
     // Průběh stahování se obnovuje, dokud něco běží.
     val active = downloads.any { it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED }

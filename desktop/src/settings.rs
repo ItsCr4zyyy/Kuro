@@ -51,6 +51,8 @@ struct Stored {
     max_titles: i32,
     disabled_providers: Vec<String>,
     hidden_content: Vec<String>,
+    /// Kdy se naposledy změnilo, co se ukazuje (ms) — při synchronizaci s telefonem vyhrává novější.
+    content_at: i64,
 }
 
 impl Default for Stored {
@@ -60,6 +62,7 @@ impl Default for Stored {
             // Webshare potřebuje účet; anime je ve výchozím stavu skryté (jako na Androidu).
             disabled_providers: vec!["WEBSHARE".into()],
             hidden_content: vec!["ANIME".into()],
+            content_at: 0,
         }
     }
 }
@@ -70,6 +73,7 @@ pub struct Settings {
     pub max_titles: i32,
     pub disabled: Vec<Provider>,
     pub hidden: Vec<Content>,
+    pub content_at: i64,
 }
 
 impl Settings {
@@ -83,6 +87,7 @@ impl Settings {
             max_titles: stored.max_titles,
             disabled: stored.disabled_providers.iter().filter_map(|k| provider_from_key(k)).collect(),
             hidden: stored.hidden_content.iter().filter_map(|k| Content::from_key(k)).collect(),
+            content_at: stored.content_at,
         };
         if !MAX_TITLES_OPTIONS.contains(&s.max_titles) {
             s.max_titles = 3000;
@@ -98,6 +103,7 @@ impl Settings {
             max_titles: self.max_titles,
             disabled_providers: self.disabled.iter().map(|p| provider_key(*p).to_owned()).collect(),
             hidden_content: self.hidden.iter().map(|c| c.key().to_owned()).collect(),
+            content_at: self.content_at,
         };
         if let Ok(json) = serde_json::to_string_pretty(&stored) {
             let _ = std::fs::write(&self.path, json);
@@ -128,7 +134,26 @@ impl Settings {
         if self.hidden.len() >= Content::ALL.len() {
             self.hidden.retain(|x| *x != c);
         }
+        self.content_at = kuro_core::time::now_ms();
         self.save();
+    }
+
+    /// Nastavení sdílená s telefonem (stejné klíče jako na Androidu) a kdy se změnila.
+    pub fn to_sync(&self) -> (HashMap<String, String>, i64) {
+        let hidden = self.hidden.iter().map(|c| c.key()).collect::<Vec<_>>().join(",");
+        ([("hidden_content".to_owned(), hidden)].into(), self.content_at)
+    }
+
+    /// Novější nastavení z telefonu.
+    pub fn apply_sync(&mut self, map: &HashMap<String, String>, at: i64) {
+        if let Some(raw) = map.get("hidden_content") {
+            let hidden: Vec<Content> = raw.split(',').filter_map(Content::from_key).collect();
+            if hidden.len() < Content::ALL.len() {
+                self.hidden = hidden;
+                self.content_at = at;
+                self.save();
+            }
+        }
     }
 
     pub fn set_provider(&mut self, p: Provider, on: bool) {

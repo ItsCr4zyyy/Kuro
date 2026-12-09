@@ -77,6 +77,8 @@ Podrobně (nastavení, data, ovládání, řešení problémů, vydávání): **
 - Doporučení podle vkusu počítaná v telefonu (žánry, období, dabing vs. titulky).
 - Ruční aktualizace z GitHub Releases v nastavení (nic se nekontroluje samo).
 - Záloha a obnova do JSON souboru (oblíbené, pozice, vkus, nastavení) — pro přechod na nový telefon.
+- Synchronizace s Kuro na počítači ve stejné Wi-Fi (oblíbené, pozice, zobrazení obsahu, volitelně
+  přihlášení): spárování QR kódem, šifrovaně přímo mezi zařízeními, bez serveru.
 - Malá databáze, která se plní jen tím, co tě zajímá, a sama se uklízí; v nastavení „Pročistit paměť“.
 
 **Televize**
@@ -94,6 +96,7 @@ core/                   Rust – logika bez závislosti na Androidu (testuje se 
     src/finder.rs         vyhledání zdrojů k titulu/epizodě
     src/recommend.rs      doporučení podle vkusu
     src/storage/          SQLite: katalog ve vrstvách, zájem, vkus, cache zdrojů, knihovna, záloha, úklid
+    src/sync.rs           synchronizace telefon ↔ počítač v místní síti (párování, šifrování, hledání)
     examples/kuro.rs      CLI pro ruční ověření
   kuro-ffi/               UniFFI fasáda (`KuroCore`) → libkuro_ffi.so + Kotlin bindingy
 android/                Kotlin – Jetpack Compose UI, přehrávač mpv, stahování, televize

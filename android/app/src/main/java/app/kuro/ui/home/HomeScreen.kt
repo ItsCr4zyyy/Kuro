@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -289,6 +290,14 @@ fun HomeScreen(onOpen: (Long) -> Unit) {
         vm.checkSettings()
         vm.refreshLocal()
         onPauseOrDispose {}
+    }
+    // Synchronizace s počítačem něco změnila → načíst znovu.
+    val synced by kuroApp().sync.version.collectAsState()
+    LaunchedEffect(synced) {
+        if (synced > 0) {
+            vm.checkSettings()
+            vm.refreshLocal()
+        }
     }
 
     val haze = rememberHazeState()

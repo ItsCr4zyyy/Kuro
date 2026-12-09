@@ -29,8 +29,8 @@ android {
         applicationId = "app.kuro"
         minSdk = 26
         targetSdk = 36
-        versionCode = 106
-        versionName = "1.0.6"
+        versionCode = 107
+        versionName = "1.0.7"
     }
 
     splits {
@@ -151,6 +151,7 @@ dependencies {
     implementation(libs.mediarouter)
     implementation(libs.androidx.media)
     implementation(libs.haze)
+    implementation(libs.zxing.embedded)
 
     // JNA jako AAR — obsahuje nativní libjnidispatch.so pro Android.
     implementation("${libs.jna.get().module}:${libs.jna.get().version}@aar")
