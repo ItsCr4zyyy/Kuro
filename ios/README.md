@@ -19,7 +19,10 @@ s usbipd vynechají.
 - **Přehrávač je mpv**, stejný jako na Androidu a počítači. Pochází z [MPVKit](https://github.com/mpvkit/MPVKit).
   - Přehraje MKV z Webshare a umí víc zvukových stop i titulky.
   - Pamatuje si pozici a nabízí další díl.
-- **Zatím chybí** stahování, posílání do TV a hledání aktualizací.
+- **Stahování pro offline sledování.** Film i díl, nebo celá série naráz.
+  - Stahuje se na pozadí, i se zamčeným iPhonem, a po přerušení pokračuje.
+  - Stažené se pustí bez internetu, i s titulky.
+- **Zatím chybí** posílání do TV a hledání aktualizací.
 
 ## Jednorázová příprava
 

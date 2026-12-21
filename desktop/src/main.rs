@@ -773,6 +773,8 @@ fn handle_mpv_events(a: &App) {
                 }
             }
             mpv::Event::Pause(p) => state.set_paused(p),
+            mpv::Event::Volume(v) => state.set_volume(v as f32),
+            mpv::Event::Mute(m) => state.set_muted(m),
             mpv::Event::Buffering(b) => state.set_buffering(b),
             mpv::Event::FileLoaded => {
                 state.set_buffering(false);
@@ -1316,6 +1318,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     st(&ui).set_mpv_available(mpv.is_some());
+    // Hlasitost z minula.
+    let volume = settings.volume;
+    if let Some(m) = mpv.as_ref() {
+        m.set_property("volume", &volume.to_string());
+    }
+    st(&ui).set_volume(volume as f32);
 
     let the_app = Rc::new(App {
         core,
@@ -1665,6 +1673,27 @@ fn wire_callbacks(ui: &AppWindow) {
         a.fullscreen_from.set(on.then(|| window_state::capture(ui.window(), window_state::load(&a.data_dir))));
         ui.window().set_fullscreen(on);
         st(&ui).set_fullscreen(on);
+    });
+    state.on_set_volume(|v| {
+        let a = app();
+        let v = v.clamp(0.0, 100.0).round();
+        if let Some(m) = a.mpv.as_ref() {
+            m.set_property("volume", &format!("{v}"));
+            // Posunout hlasitost = zrušit ztlumení.
+            m.set_flag("mute", false);
+        }
+        st(&a.ui()).set_volume(v);
+        let mut set = a.settings.borrow_mut();
+        if set.volume != v as i32 {
+            set.volume = v as i32;
+            set.save();
+        }
+    });
+    state.on_toggle_mute(|| {
+        if let Some(m) = app().mpv.as_ref() {
+            let muted = m.get_flag("mute").unwrap_or(false);
+            m.set_flag("mute", !muted);
+        }
     });
     state.on_select_audio(|id| {
         if let Some(m) = app().mpv.as_ref() {

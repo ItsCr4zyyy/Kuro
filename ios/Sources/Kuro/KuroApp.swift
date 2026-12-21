@@ -59,6 +59,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         Self.orientations
     }
 
+    /// Stahování dokončené na pozadí: systém aplikaci probudí a čeká na zavolání.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        if identifier == DownloadManager.sessionId { DownloadManager.backgroundCompletion = completionHandler }
+    }
+
     /// Přepne povolené orientace a otočí obrazovku.
     static func rotate(landscape: Bool) {
         orientations = landscape ? .landscape : .portrait
@@ -76,6 +82,7 @@ final class AppModel {
     let error: String?
     let settings = KuroSettings()
     @ObservationIgnored private(set) var sync: SyncManager?
+    @ObservationIgnored private(set) var downloads: DownloadManager?
     /// Přihlášení k Webshare (mění se v nastavení a synchronizací).
     private(set) var loggedIn = false
 
@@ -102,6 +109,7 @@ final class AppModel {
         loggedIn = core?.isWebshareLoggedIn() ?? false
         applyProviders()
         sync = SyncManager(app: self)
+        downloads = DownloadManager(app: self)
         // Úklid databáze na pozadí (jako Android při startu).
         let max = Int32(settings.maxTitles)
         if let core {

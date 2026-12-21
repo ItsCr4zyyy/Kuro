@@ -173,6 +173,11 @@ export global AppState {
     in property <[TrackItem]> audio-tracks;
     in property <[TrackItem]> sub-tracks;
     in property <bool> sub-off: true;
+    // Hlasitost 0–100 (pamatuje se v nastavení), ztlumení.
+    in property <float> volume: 100;
+    in property <bool> muted;
+    callback set-volume(float);
+    callback toggle-mute();
     callback toggle-pause();
     callback seek(float);
     callback seek-by(float);

@@ -127,9 +127,10 @@ struct LibraryView: View {
                         .padding(.horizontal, 16)
                     }
                 }
-                if continueItems.isEmpty && watchlist.isEmpty {
+                DownloadsList()
+                if continueItems.isEmpty && watchlist.isEmpty && (app.downloads?.items.isEmpty ?? true) {
                     ContentUnavailableView("Zatím nic", systemImage: "books.vertical",
-                                           description: Text("Rozkoukané a oblíbené se ukážou tady."))
+                                           description: Text("Rozkoukané, oblíbené a stažené se ukážou tady."))
                         .padding(.top, 80)
                 }
             }

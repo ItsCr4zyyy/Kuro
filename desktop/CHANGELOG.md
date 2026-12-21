@@ -4,6 +4,13 @@ Při vydání nové verze sem přidej sekci `## X.Y.Z` (stejné číslo jako v `
 Workflow ji vloží na začátek vydání na GitHubu a aplikace ji ukáže u nalezené aktualizace.
 Bez sekce pro vydávanou verzi build selže.
 
+## 0.1.7
+
+- Ovládání hlasitosti v přehrávači: posuvník a ikona reproduktoru (ztlumit), šipky nahoru/dolů a kolečko myši mění hlasitost, `M` ztlumí. Hlasitost se pamatuje.
+- Opraveno: po přepnutí titulků nebo zvukové stopy se výběr v nabídce hned ukáže správně.
+- Zdroje, které jsou jen trailer pouštěný dokola, jsou v seznamu až na konci s upozorněním.
+- U převodů z Přehraj.to a Hellspy se ukazuje jen jazyk zvuku, který v souboru opravdu je.
+
 ## 0.1.6
 
 - Synchronizace s telefonem a s dalšími počítači ve stejné Wi-Fi: spárování QR kódem, pak se samy přenášejí oblíbené, rozkoukané a nastavení zobrazeného obsahu.

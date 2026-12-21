@@ -27,10 +27,16 @@ final class KuroSettings {
         static let disabled = "disabled_providers"
         static let hidden = "hidden_content"
         static let contentAt = "content_at"
+        static let wifiOnly = "download_wifi_only"
     }
 
     var maxTitles: Int {
         didSet { d.set(maxTitles, forKey: K.maxTitles) }
+    }
+
+    /// Stahovat jen přes Wi-Fi (výchozí ano).
+    var downloadWifiOnly: Bool {
+        didSet { d.set(downloadWifiOnly, forKey: K.wifiOnly) }
     }
 
     /// Výchozí: Webshare vypnutý (potřebuje účet), zapne ho přihlášení.
@@ -52,6 +58,7 @@ final class KuroSettings {
     init() {
         let m = d.integer(forKey: K.maxTitles)
         maxTitles = Self.maxTitlesOptions.contains(m) ? m : 3000
+        downloadWifiOnly = d.object(forKey: K.wifiOnly) as? Bool ?? true
         disabledProviders = d.string(forKey: K.disabled).map(Self.providers) ?? [.webshare]
         hiddenContent = d.string(forKey: K.hidden).map(Self.kinds) ?? [.ANIME]
     }
@@ -79,6 +86,7 @@ final class KuroSettings {
     func toBackup() -> [String: String] {
         [
             K.maxTitles: String(maxTitles),
+            K.wifiOnly: String(downloadWifiOnly),
             K.disabled: disabledProviders.map(Self.name).joined(separator: ","),
             K.hidden: hiddenContent.map(\.rawValue).joined(separator: ","),
         ]
@@ -86,6 +94,7 @@ final class KuroSettings {
 
     func applyBackup(_ map: [String: String]) {
         if let m = map[K.maxTitles].flatMap(Int.init), Self.maxTitlesOptions.contains(m) { maxTitles = m }
+        if let w = map[K.wifiOnly].flatMap(Bool.init) { downloadWifiOnly = w }
         if let raw = map[K.hidden] {
             let h = Self.kinds(raw)
             if h.count < ContentKind.allCases.count { hiddenContent = h }

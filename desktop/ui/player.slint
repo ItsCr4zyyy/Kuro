@@ -105,14 +105,28 @@ export component PlayerPage inherits Rectangle {
         hide-timer.restart();
     }
 
+    // Hlasitost z klávesnice/kolečka: změna o krok a krátké hlášení uprostřed.
+    property <bool> vol-osd: false;
+    vol-timer := Timer {
+        interval: 1200ms;
+        running: root.vol-osd;
+        triggered => { root.vol-osd = false; }
+    }
+    function change-volume(step: float) {
+        AppState.set-volume(clamp(AppState.volume + step, 0, 100));
+        root.vol-osd = true;
+        vol-timer.restart();
+    }
+
     fs := FocusScope {
         key-pressed(e) => {
             root.poke();
             if e.text == " " || e.text == "k" { AppState.toggle-pause(); return accept; }
             if e.text == Key.LeftArrow { AppState.seek-by(-10); return accept; }
             if e.text == Key.RightArrow { AppState.seek-by(10); return accept; }
-            if e.text == Key.UpArrow { AppState.seek-by(60); return accept; }
-            if e.text == Key.DownArrow { AppState.seek-by(-60); return accept; }
+            if e.text == Key.UpArrow { root.change-volume(5); return accept; }
+            if e.text == Key.DownArrow { root.change-volume(-5); return accept; }
+            if e.text == "m" { AppState.toggle-mute(); root.vol-osd = true; vol-timer.restart(); return accept; }
             if e.text == "f" || e.text == Key.F11 { AppState.toggle-fullscreen(); return accept; }
             if e.text == Key.Escape {
                 if AppState.fullscreen { AppState.toggle-fullscreen(); } else { AppState.close-player(); }
@@ -133,6 +147,26 @@ export component PlayerPage inherits Rectangle {
             fs.focus();
         }
         double-clicked => { AppState.toggle-fullscreen(); }
+        // Kolečko myši nad videem = hlasitost.
+        scroll-event(e) => {
+            if e.delta-y > 0 { root.change-volume(5); return accept; }
+            if e.delta-y < 0 { root.change-volume(-5); return accept; }
+            reject
+        }
+    }
+
+    if root.vol-osd: Rectangle {
+        y: 40px;
+        width: osd-text.preferred-width + 36px;
+        height: 44px;
+        border-radius: 22px;
+        background: #000000b3;
+        osd-text := Text {
+            text: AppState.muted ? "Ztlumeno" : "Hlasitost \{round(AppState.volume)} %";
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 600;
+        }
     }
 
     if AppState.buffering && AppState.player-error == "": Spinner {
@@ -283,6 +317,59 @@ export component PlayerPage inherits Rectangle {
                 vertical-alignment: center;
             }
             Rectangle { horizontal-stretch: 1; }
+            IconButton {
+                icon: AppState.muted || AppState.volume <= 0 ? @image-url("icons/volume-off.svg") : @image-url("icons/volume.svg");
+                base: transparent;
+                clicked => { AppState.toggle-mute(); fs.focus(); }
+            }
+            // Posuvník hlasitosti.
+            vol := Rectangle {
+                width: 110px;
+                property <float> frac: AppState.muted ? 0 : clamp(AppState.volume / 100, 0, 1);
+                property <bool> dragging: false;
+                Rectangle {
+                    height: 4px;
+                    border-radius: 2px;
+                    background: #ffffff40;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * vol.frac;
+                        border-radius: 2px;
+                        background: Theme.text;
+                    }
+                }
+                Rectangle {
+                    x: parent.width * vol.frac - self.width / 2;
+                    width: vol-touch.has-hover || vol.dragging ? 14px : 10px;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: Theme.text;
+                }
+                vol-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            vol.dragging = true;
+                            AppState.set-volume(clamp(self.mouse-x / self.width, 0, 1) * 100);
+                        }
+                        if e.kind == PointerEventKind.up {
+                            vol.dragging = false;
+                            fs.focus();
+                        }
+                    }
+                    moved => {
+                        if vol.dragging {
+                            AppState.set-volume(clamp(self.mouse-x / self.width, 0, 1) * 100);
+                        }
+                    }
+                    scroll-event(e) => {
+                        if e.delta-y > 0 { AppState.set-volume(clamp(AppState.volume + 5, 0, 100)); return accept; }
+                        if e.delta-y < 0 { AppState.set-volume(clamp(AppState.volume - 5, 0, 100)); return accept; }
+                        reject
+                    }
+                }
+            }
+            Rectangle { width: 6px; }
             IconButton {
                 icon: @image-url("icons/subtitles.svg");
                 base: root.tracks-open ? Theme.accent-dim : transparent;

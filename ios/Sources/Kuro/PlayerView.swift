@@ -2,11 +2,37 @@ import AVFoundation
 import SwiftUI
 import KuroCore
 
+/// Co přehrát: online odkaz ze zdroje, nebo stažený soubor.
 struct PlayerItem: Identifiable {
     let target: PlayTarget
-    let stream: StreamInfo
-    let link: PlayLink
-    var id: String { stream.ident }
+    let provider: Provider
+    let ident: String
+    let url: String
+    let headers: [String: String]
+    let subtitles: [SubtitleInfo]
+    let local: Bool
+    var id: String { ident + (local ? "#local" : "") }
+
+    init(target: PlayTarget, stream: StreamInfo, link: PlayLink) {
+        self.target = target
+        provider = stream.provider
+        ident = stream.ident
+        url = link.url
+        headers = link.headers
+        subtitles = link.subtitles
+        local = false
+    }
+
+    /// Stažené: bez internetu, titulky ze souborů vedle videa.
+    init(target: PlayTarget, download d: DownloadInfo, file: URL) {
+        self.target = target
+        provider = d.provider ?? .webshare
+        ident = d.ident
+        url = file.path
+        headers = [:]
+        subtitles = DownloadManager.localSubtitles(for: file)
+        local = true
+    }
 }
 
 /// mpv vznikne až při prvním použití: SwiftUI si strukturu pohledu může
@@ -27,6 +53,8 @@ private struct MpvVideo: UIViewRepresentable {
 struct PlayerView: View {
     @Environment(\.kuro) private var core
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var app
+    private var downloads: DownloadManager? { app.downloads }
     @State private var item: PlayerItem
     @State private var box = MpvBox()
     @State private var controls = true
@@ -85,9 +113,10 @@ struct PlayerView: View {
                     .buttonStyle(.plain)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t.title).font(.headline).lineLimit(1)
-                        if t.season > 0 {
-                            Text(Format.episodeLabel(season: t.season, episode: t.episode))
-                                .font(.caption).foregroundStyle(.white.opacity(0.7))
+                        let sub = [t.season > 0 ? Format.episodeLabel(season: t.season, episode: t.episode) : nil,
+                                   item.local ? "staženo" : nil].compactMap { $0 }.joined(separator: " · ")
+                        if !sub.isEmpty {
+                            Text(sub).font(.caption).foregroundStyle(.white.opacity(0.7))
                         }
                     }
                     Spacer()
@@ -285,20 +314,20 @@ struct PlayerView: View {
         }()
         mpv.onLoaded = { [mpv] in
             // Titulky od zdroje nebo z OpenSubtitles – nabídnout, vybere slang.
-            for s in it.link.subtitles { mpv.addSubtitle(url: s.url, label: s.label, lang: s.lang) }
+            for s in it.subtitles { mpv.addSubtitle(url: s.url, label: s.label, lang: s.lang) }
             creditsAt = mpv.creditsStart()
             if !started {
                 started = true
                 try? core?.playbackStarted(titleId: it.target.titleId, season: it.target.season,
-                                           episode: it.target.episode, provider: it.stream.provider,
-                                           ident: it.stream.ident)
+                                           episode: it.target.episode, provider: it.provider,
+                                           ident: it.ident)
             }
             if it.target.season > 0 {
                 next = try? core?.nextEpisode(titleId: it.target.titleId, season: it.target.season,
                                               episode: it.target.episode)
             }
         }
-        mpv.load(url: it.link.url, headers: it.link.headers, start: resume)
+        mpv.load(url: it.url, headers: it.headers, start: resume)
     }
 
     /// Pozice každých 10 s.
@@ -312,7 +341,7 @@ struct PlayerView: View {
         lastSave = Date()
         try? core?.saveProgress(titleId: t.titleId, season: t.season, episode: t.episode,
                                 positionMs: Int64(mpv.position * 1000), durationMs: Int64(mpv.duration * 1000),
-                                provider: item.stream.provider, ident: item.stream.ident)
+                                provider: item.provider, ident: item.ident)
     }
 
     private func finished() {
@@ -328,6 +357,13 @@ struct PlayerView: View {
         defer { loadingNext = false }
         save()
         let target = PlayTarget(titleId: t.titleId, title: t.title, season: n.season, episode: n.episode)
+        // Stažený další díl: rovnou ze souboru.
+        if let p = downloads?.playable(titleId: target.titleId, season: target.season, episode: target.episode) {
+            let it = PlayerItem(target: target, download: p.0, file: p.1)
+            item = it
+            load(it)
+            return
+        }
         do {
             var streams = (try? core.cachedStreams(titleId: target.titleId, season: target.season, episode: target.episode))?.streams ?? []
             if streams.isEmpty {

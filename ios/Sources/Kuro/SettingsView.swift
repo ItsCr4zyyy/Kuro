@@ -69,6 +69,17 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle(isOn: $settings.downloadWifiOnly) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Jen přes Wi-Fi")
+                        Text("Na mobilních datech stahování počká.").font(.footnote).foregroundStyle(Theme.muted)
+                    }
+                }
+            } header: { Text("Stahování") } footer: {
+                Text("Stažené zabírají \(Format.size(app.downloads?.usedBytes ?? 0)). Smazat je jde v Knihovně. Stahování běží i na pozadí.")
+            }
+
+            Section {
                 Button("Zálohovat") { export() }
                 Button("Obnovit ze zálohy") { importing = true }
                 if let backupMsg { Text(backupMsg).font(.footnote).foregroundStyle(Theme.muted) }

@@ -186,10 +186,12 @@ Soubory: `kuro.db` (databáze), `settings.json`, `window.json` (velikost a pozic
 |---|---|
 | mezerník, `K`, klik do videa | pauza / přehrát |
 | ← / → | −10 s / +10 s |
-| ↑ / ↓ | +60 s / −60 s |
+| ↑ / ↓, kolečko myši | hlasitost +5 % / −5 % |
+| `M`, ikona reproduktoru | ztlumit / zrušit ztlumení |
 | `F`, F11, dvojklik | celá obrazovka |
 | Esc | zavřít celou obrazovku / přehrávač |
 
+Vedle ikony reproduktoru je posuvník hlasitosti. Hlasitost se pamatuje i po zavření Kuro.
 Ikona titulků vpravo dole otevře výběr zvukové stopy a titulků. Pozice se ukládá každých 10 s
 a při zavření. Rozkoukané (od 1 minuty) se objeví v „Pokračovat ve sledování“.
 

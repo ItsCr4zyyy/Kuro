@@ -17,6 +17,11 @@ struct DetailView: View {
     @State private var error: String?
     @State private var season: Int32 = 1
     @State private var expanded = false
+    /// Přehrávání staženého souboru (bez výběru zdroje).
+    @State private var playing: PlayerItem?
+    /// Zdroje i u staženého dílu (dlouhé podržení → "Vybrat zdroj").
+    @State private var streamsTarget: PlayTarget?
+    @State private var confirmSeason = false
 
     var body: some View {
         ScrollView {
@@ -37,6 +42,8 @@ struct DetailView: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: PlayTarget.self) { StreamsView(target: $0) }
+        .navigationDestination(item: $streamsTarget) { StreamsView(target: $0) }
+        .fullScreenCover(item: $playing) { PlayerView(item: $0) }
         .task(id: app.sync?.version ?? 0) { await load() }
         // Po návratu z přehrávače ukázat novou pozici.
         .onAppear { if detail != nil { Task { await load() } } }
@@ -69,10 +76,19 @@ struct DetailView: View {
 
                 HStack(spacing: 10) {
                     if let target = playTarget(d) {
-                        NavigationLink(value: target) {
-                            Label(playLabel(d, target), systemImage: "play.fill")
+                        if let local = localItem(target) {
+                            // Stažené: rovnou ze souboru, bez internetu.
+                            Button { playing = local } label: {
+                                Label(playLabel(d, target), systemImage: "play.fill")
+                            }
+                            .buttonStyle(KuroButtonStyle(expand: true))
+                            .contextMenu { Button("Vybrat zdroj") { streamsTarget = target } }
+                        } else {
+                            NavigationLink(value: target) {
+                                Label(playLabel(d, target), systemImage: "play.fill")
+                            }
+                            .buttonStyle(KuroButtonStyle(expand: true))
                         }
-                        .buttonStyle(KuroButtonStyle(expand: true))
                     }
                     Button {
                         try? core?.setWatchlist(titleId: titleId, on: !d.inWatchlist)
@@ -81,6 +97,14 @@ struct DetailView: View {
                         Image(systemName: d.inWatchlist ? "checkmark" : "plus")
                     }
                     .buttonStyle(KuroButtonStyle(kind: .secondary))
+                }
+
+                if d.card.kind == .movie,
+                   let dl = app.downloads?.download(titleId: titleId, season: 0, episode: 0) {
+                    DownloadStatusRow(download: dl, target: PlayTarget(titleId: titleId, title: d.card.title,
+                                                                       season: 0, episode: 0)) { playing = $0 }
+                        .padding(12)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
                 }
 
                 if let o = d.overview, !o.isEmpty {
@@ -127,18 +151,66 @@ struct DetailView: View {
             } else {
                 SectionTitle(text: "Díly")
             }
+            seasonDownload(d, eps)
             LazyVStack(spacing: 2) {
                 // Klíč série+díl: jen číslo dílu se v sériích opakuje a iOS pak
                 // při přepnutí série ukazoval staré řádky.
                 ForEach(eps, id: \.key) { e in
-                    NavigationLink(value: PlayTarget(titleId: titleId, title: d.card.title,
-                                                     season: e.season, episode: e.episode)) {
-                        episodeRow(d, e)
+                    let target = PlayTarget(titleId: titleId, title: d.card.title, season: e.season, episode: e.episode)
+                    if let local = localItem(target) {
+                        Button { playing = local } label: { episodeRow(d, e) }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Vybrat zdroj") { streamsTarget = target }
+                                if let dl = app.downloads?.download(titleId: titleId, season: e.season, episode: e.episode) {
+                                    Button("Smazat stažené", role: .destructive) { app.downloads?.delete(dl) }
+                                }
+                            }
+                    } else {
+                        NavigationLink(value: target) { episodeRow(d, e) }
+                            .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .id(season)
+        }
+    }
+
+    /// Stažený a přehratelný film/díl.
+    private func localItem(_ t: PlayTarget) -> PlayerItem? {
+        guard let p = app.downloads?.playable(titleId: t.titleId, season: t.season, episode: t.episode) else { return nil }
+        return PlayerItem(target: t, download: p.0, file: p.1)
+    }
+
+    /// "Stáhnout sérii" – ke každému dílu nejlepší zdroj.
+    @ViewBuilder
+    private func seasonDownload(_ d: TitleDetail, _ eps: [Episode]) -> some View {
+        if let dm = app.downloads {
+            HStack(spacing: 10) {
+                if let st = dm.seasonStatus {
+                    ProgressView().controlSize(.small)
+                    Text(st).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
+                } else if let msg = dm.lastMessage {
+                    Text(msg).font(.footnote).foregroundStyle(Theme.muted).lineLimit(2)
+                }
+                Spacer()
+                Button {
+                    confirmSeason = true
+                } label: {
+                    Label(season == 0 ? "Stáhnout speciály" : "Stáhnout sérii", systemImage: "arrow.down.circle")
+                }
+                .buttonStyle(KuroButtonStyle(kind: .secondary))
+                .disabled(dm.seasonStatus != nil)
+            }
+            .padding(.horizontal, 16)
+            .confirmationDialog("Stáhnout \(eps.count) dílů?", isPresented: $confirmSeason, titleVisibility: .visible) {
+                Button("Stáhnout") { dm.downloadSeason(titleId: titleId, title: d.card.title, episodes: eps) }
+                Button("Zrušit", role: .cancel) {}
+            } message: {
+                Text(app.settings.downloadWifiOnly
+                     ? "Ke každému dílu se vybere nejlepší zdroj. Stahuje se jen přes Wi-Fi."
+                     : "Ke každému dílu se vybere nejlepší zdroj. Stahuje se i přes mobilní data.")
+            }
         }
     }
 
@@ -170,6 +242,9 @@ struct DetailView: View {
                 }
             }
             Spacer(minLength: 0)
+            if let dl = app.downloads?.download(titleId: titleId, season: e.season, episode: e.episode) {
+                DownloadBadge(download: dl)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)

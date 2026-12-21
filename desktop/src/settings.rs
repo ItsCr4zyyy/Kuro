@@ -53,6 +53,8 @@ struct Stored {
     hidden_content: Vec<String>,
     /// Kdy se naposledy změnilo, co se ukazuje (ms) — při synchronizaci s telefonem vyhrává novější.
     content_at: i64,
+    /// Hlasitost přehrávače 0–100.
+    volume: i32,
 }
 
 impl Default for Stored {
@@ -63,6 +65,7 @@ impl Default for Stored {
             disabled_providers: vec!["WEBSHARE".into()],
             hidden_content: vec!["ANIME".into()],
             content_at: 0,
+            volume: 100,
         }
     }
 }
@@ -74,6 +77,7 @@ pub struct Settings {
     pub disabled: Vec<Provider>,
     pub hidden: Vec<Content>,
     pub content_at: i64,
+    pub volume: i32,
 }
 
 impl Settings {
@@ -88,6 +92,7 @@ impl Settings {
             disabled: stored.disabled_providers.iter().filter_map(|k| provider_from_key(k)).collect(),
             hidden: stored.hidden_content.iter().filter_map(|k| Content::from_key(k)).collect(),
             content_at: stored.content_at,
+            volume: stored.volume.clamp(0, 100),
         };
         if !MAX_TITLES_OPTIONS.contains(&s.max_titles) {
             s.max_titles = 3000;
@@ -104,6 +109,7 @@ impl Settings {
             disabled_providers: self.disabled.iter().map(|p| provider_key(*p).to_owned()).collect(),
             hidden_content: self.hidden.iter().map(|c| c.key().to_owned()).collect(),
             content_at: self.content_at,
+            volume: self.volume,
         };
         if let Ok(json) = serde_json::to_string_pretty(&stored) {
             let _ = std::fs::write(&self.path, json);

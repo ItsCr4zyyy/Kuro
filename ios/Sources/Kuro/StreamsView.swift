@@ -11,6 +11,7 @@ final class PartialStreams: StreamListener, @unchecked Sendable {
 struct StreamsView: View {
     let target: PlayTarget
     @Environment(\.kuro) private var core
+    @Environment(AppModel.self) private var app
     @State private var streams: [StreamInfo] = []
     @State private var searching = false
     @State private var error: String?
@@ -19,11 +20,19 @@ struct StreamsView: View {
 
     var body: some View {
         List {
+            if let dl = app.downloads?.download(titleId: target.titleId, season: target.season, episode: target.episode) {
+                DownloadStatusRow(download: dl, target: target) { playing = $0 }
+                    .listRowBackground(Theme.surfaceHigh)
+            }
             if let error { Text(error).foregroundStyle(Theme.accent).listRowBackground(Theme.surface) }
             ForEach(streams, id: \.ident) { s in
-                Button { Task { await play(s) } } label: { row(s) }
-                    .disabled(resolving != nil)
-                    .listRowBackground(Theme.surface)
+                HStack(spacing: 4) {
+                    Button { Task { await play(s) } } label: { row(s) }
+                        .buttonStyle(.plain)
+                        .disabled(resolving != nil)
+                    downloadButton(s)
+                }
+                .listRowBackground(Theme.surface)
             }
             if searching {
                 HStack { ProgressView(); Text("Hledám zdroje…").foregroundStyle(Theme.muted) }
@@ -59,9 +68,29 @@ struct StreamsView: View {
                 if broken { Text("Opakovaně nešel přehrát").font(.caption2).foregroundStyle(Theme.accent) }
             }
             Spacer()
-            if resolving == s.ident { ProgressView() } else { Image(systemName: "play.fill").foregroundStyle(.tint) }
+            if resolving == s.ident { ProgressView() } else { Image(systemName: "play.fill").foregroundStyle(Theme.accent) }
         }
+        .contentShape(Rectangle())
         .opacity(s.maybeTrailer || broken ? 0.5 : 1)
+    }
+
+    /// Stáhnout tenhle zdroj (u staženého zdroje fajfka).
+    @ViewBuilder
+    private func downloadButton(_ s: StreamInfo) -> some View {
+        let dl = app.downloads?.download(titleId: target.titleId, season: target.season, episode: target.episode)
+        let this = dl?.ident == s.ident
+        Button {
+            app.downloads?.enqueue(target, s)
+        } label: {
+            Image(systemName: this ? (dl?.status == .done ? "checkmark.circle.fill" : "arrow.down.circle.fill")
+                                   : "arrow.down.circle")
+                .font(.title3)
+                .foregroundStyle(this ? Theme.accent : Theme.muted)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(this && dl?.status != .failed)
     }
 
     private func load() async {

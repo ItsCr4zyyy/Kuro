@@ -13,6 +13,7 @@ use std::sync::Arc;
 use libloading::Library;
 
 // --- konstanty z client.h / render.h / render_gl.h ---------------------------
+const MPV_FORMAT_NONE: c_int = 0;
 const MPV_FORMAT_STRING: c_int = 1;
 const MPV_FORMAT_FLAG: c_int = 3;
 const MPV_FORMAT_DOUBLE: c_int = 5;
@@ -190,7 +191,11 @@ pub enum Event {
     Pause(bool),
     /// Načítání / bufferování.
     Buffering(bool),
+    /// Seznam stop nebo vybraná stopa (aid/sid) se změnily.
     TrackList,
+    /// Hlasitost 0–100.
+    Volume(f64),
+    Mute(bool),
     Shutdown,
 }
 
@@ -276,6 +281,11 @@ impl Mpv {
             ("paused-for-cache", MPV_FORMAT_FLAG),
             ("seeking", MPV_FORMAT_FLAG),
             ("track-list/count", MPV_FORMAT_DOUBLE),
+            // Výběr stopy: bez toho by UI po přepnutí titulků ukazovalo starý stav.
+            ("aid", MPV_FORMAT_NONE),
+            ("sid", MPV_FORMAT_NONE),
+            ("volume", MPV_FORMAT_DOUBLE),
+            ("mute", MPV_FORMAT_FLAG),
         ]
         .iter()
         .enumerate()
@@ -403,7 +413,9 @@ impl Mpv {
                         "duration" => out.extend(double().map(Event::Duration)),
                         "pause" => out.extend(flag().map(Event::Pause)),
                         "paused-for-cache" | "seeking" => out.extend(flag().map(Event::Buffering)),
-                        "track-list/count" => out.push(Event::TrackList),
+                        "track-list/count" | "aid" | "sid" => out.push(Event::TrackList),
+                        "volume" => out.extend(double().map(Event::Volume)),
+                        "mute" => out.extend(flag().map(Event::Mute)),
                         _ => {}
                     }
                 }
