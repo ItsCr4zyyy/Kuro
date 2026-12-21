@@ -1,0 +1,7 @@
+version: 1
+# S bezplatným Apple ID musí být identifikátor jedinečný – kdyby ho Apple
+# odmítl ("not available"), přidej na konec něco svého, např. .stanislav
+bundleID: app.kuro.ios
+# Ikona: stejné logo jako desktop (desktop/ui/icons/kuro.svg) na tmavém pozadí
+iconPath: Resources/AppIcon.png
+infoPath: Resources/Info.plist

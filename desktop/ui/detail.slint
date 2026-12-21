@@ -163,6 +163,11 @@ component StreamsPanel inherits Rectangle {
                                     font-size: 12px;
                                     overflow: elide;
                                 }
+                                if s.note != "": Text {
+                                    text: s.note;
+                                    color: #ff8a80;
+                                    font-size: 12px;
+                                }
                             }
                             if AppState.resolving == s.index: Spinner {
                                 width: 28px;

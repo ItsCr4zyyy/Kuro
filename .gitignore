@@ -31,3 +31,7 @@ dist/
 # Desktop (Slint)
 desktop/target/
 desktop/third_party/
+
+# Xcode pro iOS SDK (xtool) – obří soubor, nikdy do gitu
+*.xip
+*.aea

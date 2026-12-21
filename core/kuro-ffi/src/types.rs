@@ -258,6 +258,8 @@ pub struct StreamInfo {
     pub confidence: f64,
     pub ok_count: i32,
     pub fail_count: i32,
+    /// Náhledy ukazují smyčku traileru – nejspíš nejde o film. UI to označí.
+    pub maybe_trailer: bool,
 }
 
 impl From<&FoundStream> for StreamInfo {
@@ -281,6 +283,7 @@ impl From<&FoundStream> for StreamInfo {
             confidence: s.confidence,
             ok_count: s.ok_count as i32,
             fail_count: s.fail_count as i32,
+            maybe_trailer: s.looped,
         }
     }
 }

@@ -1,4 +1,5 @@
 import org.gradle.internal.os.OperatingSystem
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -76,14 +77,27 @@ kotlin {
     }
 }
 
+/**
+ * Klíč OpenSubtitles API (české titulky, kde zdroj žádné nemá): proměnná
+ * prostředí KURO_OPENSUBTITLES_KEY, nebo `opensubtitles.key=` v local.properties
+ * (není v gitu). Bez klíče se aplikace sestaví, jen bez OpenSubtitles.
+ */
+val openSubtitlesKey: String = System.getenv("KURO_OPENSUBTITLES_KEY")?.takeIf { it.isNotBlank() }
+    ?: rootProject.file("local.properties").takeIf { it.exists() }?.let { f ->
+        Properties().apply { f.inputStream().use { load(it) } }.getProperty("opensubtitles.key")
+    }.orEmpty()
+
 /** Přeloží Rust core pro všechny ABI do build/rustJniLibs/<abi>/libkuro_ffi.so. */
 val cargoNdk by tasks.registering(Exec::class) {
     group = "rust"
     description = "cargo ndk build --release -p kuro-ffi"
     inputs.files(rustSources)
+    // Jen otisk klíče, ať se klíč neukládá do historie Gradlu.
+    inputs.property("openSubtitlesKey", openSubtitlesKey.hashCode())
     outputs.dir(rustJniDir)
     workingDir = coreDir
     environment("ANDROID_NDK_HOME", android.ndkDirectory.absolutePath)
+    environment("KURO_OPENSUBTITLES_KEY", openSubtitlesKey)
     commandLine(
         listOf("cargo", "ndk") +
             abis.flatMap { listOf("-t", it) } +

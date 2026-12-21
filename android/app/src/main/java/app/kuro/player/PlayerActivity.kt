@@ -317,7 +317,7 @@ class PlayerActivity : ComponentActivity() {
                 return score
             }
             // Seznam je seřazený od nejlepšího; při shodě vyhraje dřívější.
-            val pick = list.filter { !it.isSuspicious }.withIndex()
+            val pick = list.filter { !it.isSuspicious && !it.maybeTrailer }.withIndex()
                 .maxWithOrNull(compareBy<IndexedValue<StreamInfo>>({ similarity(it.value) }, { -it.index }))
                 ?.value ?: return null
             return (next to pick).also { preparedNext = it }

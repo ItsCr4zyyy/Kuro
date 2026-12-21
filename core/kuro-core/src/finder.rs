@@ -15,7 +15,7 @@ use crate::error::Error;
 use crate::matcher::{
     parse_release, score_match, size_sanity, stream_sort_key, Hdr, MatchTarget, MediaKind, SortInput,
 };
-use crate::providers::{Provider, ProviderId, RawFile, SearchOptions, SearchSort};
+use crate::providers::{Preview, Provider, ProviderId, RawFile, SearchOptions, SearchSort};
 
 /// Nalezený a přijatý zdroj.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,6 +42,10 @@ pub struct FoundStream {
     /// Zpětná vazba z přehrávání (doplní úložiště; finder je nezná).
     pub ok_count: u32,
     pub fail_count: u32,
+    /// Náhledy ukazují smyčku traileru místo filmu (viz [`crate::fakes`]).
+    pub looped: bool,
+    /// Náhledové snímky od providera; jen pro kontrolu, neukládají se.
+    pub preview: Preview,
 }
 
 impl FoundStream {
@@ -80,8 +84,10 @@ pub fn collapse_duplicates(streams: Vec<FoundStream>) -> Vec<FoundStream> {
 /// Seřadí zdroje pro uživatele (nejlepší první).
 pub fn sort_streams(streams: &mut [FoundStream]) {
     streams.sort_by(|a, b| {
-        b.sort_key()
-            .total_cmp(&a.sort_key())
+        // Podezřelé ze smyčky traileru až na konec, ale v seznamu zůstanou.
+        a.looped
+            .cmp(&b.looped)
+            .then(b.sort_key().total_cmp(&a.sort_key()))
             .then(b.confidence.total_cmp(&a.confidence))
     });
 }
@@ -336,6 +342,14 @@ impl StreamFinder {
             return Err("negativní hlasy".into());
         }
 
+        // Převod (Přehraj.to/Hellspy) má jen jednu zvukovou stopu – ověřeno ffprobe
+        // i u souborů "CZ EN": zůstane čeština. Název souboru tu víc stop neslibuje.
+        let (audio_langs, dual_audio) = if file.max_height.is_some() {
+            (one_track(parsed.audio_langs), false)
+        } else {
+            (parsed.audio_langs, parsed.dual_audio)
+        };
+
         Ok(FoundStream {
             provider: pid,
             ident: file.ident.clone(),
@@ -352,18 +366,26 @@ impl StreamFinder {
             audio_codec: parsed.audio_codec.map(str::to_owned),
             channels: parsed.channels.map(str::to_owned),
             source: parsed.source.map(str::to_owned),
-            audio_langs: parsed.audio_langs,
+            audio_langs,
             sub_langs: parsed.sub_langs,
             dubbed: parsed.dubbed,
-            dual_audio: parsed.dual_audio,
+            dual_audio,
             lang_explicit: parsed.lang_explicit,
             confidence,
             positive_votes: file.positive_votes,
             negative_votes: file.negative_votes,
             ok_count: 0,
             fail_count: 0,
+            looped: false,
+            preview: file.preview.clone(),
         })
     }
+}
+
+/// Jediná stopa převodu: čeština, jinak slovenština, jinak první uvedená.
+fn one_track(langs: Vec<String>) -> Vec<String> {
+    let pick = ["cs", "sk"].iter().find(|l| langs.iter().any(|x| x == *l)).map(|l| l.to_string());
+    pick.or_else(|| langs.into_iter().next()).into_iter().collect()
 }
 
 /// "rok nesedí (2015 vs 2014)" -> "rok nesedí".
@@ -392,6 +414,15 @@ mod tests {
     }
 
     #[test]
+    fn conversion_keeps_one_track() {
+        let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(one_track(v(&["en", "cs"])), v(&["cs"]));
+        assert_eq!(one_track(v(&["en", "sk"])), v(&["sk"]));
+        assert_eq!(one_track(v(&["en", "de"])), v(&["en"]));
+        assert!(one_track(vec![]).is_empty());
+    }
+
+    #[test]
     fn duplicates_collapse_to_best_copy() {
         let mk = |ident: &str, gb: f64, h: u16, langs: &[&str], fails: u32| FoundStream {
             provider: ProviderId::PrehrajTo,
@@ -414,6 +445,8 @@ mod tests {
             negative_votes: 0,
             ok_count: 0,
             fail_count: fails,
+            looped: false,
+            preview: Default::default(),
         };
         let mut v = vec![
             mk("a", 13.76, 1080, &["cs", "en"], 2), // mrtvá kopie
@@ -484,6 +517,7 @@ mod tests {
             negative_votes: 0,
             password_protected: false,
             duration_sec: None,
+            preview: Default::default(),
             max_height: None,
             dedup_key: None,
         }

@@ -15,7 +15,7 @@ use async_trait::async_trait;
 use regex::Regex;
 
 use super::{
-    subtitle_lang, Account, LinkPurpose, Provider, ProviderId, RawFile, ResolvedLink, SearchOptions, SubtitleLink,
+    subtitle_lang, Account, LinkPurpose, Preview, Provider, ProviderId, RawFile, ResolvedLink, SearchOptions, SubtitleLink,
 };
 use crate::error::{Error, Result};
 
@@ -28,6 +28,8 @@ static BLOCK_SIZE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"video__tag--size[^>]*>\s*([\d.,]+)\s*([KMGT]B)"#).unwrap());
 static BLOCK_TIME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"video__tag--time[^>]*>\s*(\d{1,2}):(\d{2})(?::(\d{2}))?"#).unwrap());
+static BLOCK_THUMB: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?:data-src|src)="(https://thumb\.prehrajto\.cz/[^"]+\.jpg)""#).unwrap());
 static SOURCES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)var\s+sources\s*=\s*\[(.*?)\];").unwrap());
 static TRACKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)var\s+tracks\s*=\s*\[(.*?)\];").unwrap());
 static ENTRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\{(.*?)\}").unwrap());
@@ -99,6 +101,15 @@ pub(crate) fn parse_search(html: &str) -> Vec<RawFile> {
                 duration_sec: duration.filter(|d| *d > 0),
                 max_height: Some(1080),
                 dedup_key: id.map(|i| format!("prehrajto:{i}")),
+                preview: {
+                    let mut frames: Vec<String> = vec![];
+                    for c in BLOCK_THUMB.captures_iter(block) {
+                        if !frames.contains(&c[1].to_owned()) {
+                            frames.push(c[1].to_owned());
+                        }
+                    }
+                    if frames.is_empty() { Preview::None } else { Preview::Frames(frames) }
+                },
             })
         })
         .collect()

@@ -50,6 +50,11 @@ pub struct KuroCore {
     providers: Vec<Arc<dyn kuro_core::providers::Provider>>,
     finder: StreamFinder,
     sync: sync::SyncState,
+    /// Doplňkové české titulky; jen když se sestavovalo s klíčem
+    /// `KURO_OPENSUBTITLES_KEY`.
+    opensubtitles: Option<kuro_core::subtitles::OpenSubtitles>,
+    /// Odhalení traileru ve smyčce vydávaného za film.
+    previews: kuro_core::fakes::PreviewCheck,
 }
 
 fn ep(v: i32) -> u16 {
@@ -79,6 +84,10 @@ impl KuroCore {
             db: Db::open(db_path)?,
             cinemeta: Cinemeta::new(http.clone()),
             anilist: AniList::new(http.clone()),
+            opensubtitles: option_env!("KURO_OPENSUBTITLES_KEY")
+                .filter(|k| !k.trim().is_empty())
+                .map(|k| kuro_core::subtitles::OpenSubtitles::new(http.clone(), k.trim())),
+            previews: kuro_core::fakes::PreviewCheck::new(http.clone()),
             wikidata: Wikidata::new(http),
             webshare,
             providers,
@@ -367,6 +376,17 @@ impl KuroCore {
         // Statistiky přehrání dřív než slučování: z kopií stejného souboru
         // má zůstat ta, která jde pustit.
         let mut streams = report.streams;
+        if kuro_core::fakes::worth_checking(m, kuro_core::time::now_ms()) {
+            let found = self
+                .previews
+                .mark(&mut streams, 12, std::time::Duration::from_secs(8), |s| {
+                    self.db.preview_verdict(s.provider, &s.ident).ok().flatten()
+                })
+                .await;
+            for (p, ident, looped) in found {
+                self.db.save_preview_verdict(p, &ident, looped)?;
+            }
+        }
         self.db.attach_stats(&mut streams)?;
         let streams = kuro_core::finder::collapse_duplicates(streams);
         self.db.save_streams(tgt, &streams)?;
@@ -402,16 +422,21 @@ impl KuroCore {
         let p: kuro_core::providers::ProviderId = provider.into();
         let prov = self.providers.iter().find(|x| x.id() == p).ok_or(KuroError::NotFound)?;
         match prov.resolve(&ident, purpose.into()).await {
-            Ok(link) => Ok(PlayLink {
-                url: link.url,
-                headers: link.headers.into_iter().collect(),
-                expires_at_ms: link.expires_at_ms,
-                subtitles: link
-                    .subtitles
-                    .into_iter()
-                    .map(|s| SubtitleInfo { lang: s.lang, label: s.label, url: s.url })
-                    .collect(),
-            }),
+            Ok(mut link) => {
+                if let Some(extra) = self.extra_subtitles(p, &ident, &link.subtitles).await {
+                    link.subtitles.push(extra);
+                }
+                Ok(PlayLink {
+                    url: link.url,
+                    headers: link.headers.into_iter().collect(),
+                    expires_at_ms: link.expires_at_ms,
+                    subtitles: link
+                        .subtitles
+                        .into_iter()
+                        .map(|s| SubtitleInfo { lang: s.lang, label: s.label, url: s.url })
+                        .collect(),
+                })
+            }
             Err(e) => {
                 // Soubor zmizel → započítat selhání, ať v řazení klesne.
                 if matches!(e, kuro_core::Error::Provider { .. }) {
@@ -786,5 +811,28 @@ mod tests {
         assert!(core.finder.is_active(P::Hellspy));
         drop(core);
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+impl KuroCore {
+    /// České titulky z OpenSubtitles, když zdroj žádné nemá. Chyba ani pomalé
+    /// API nesmí zdržet přehrání: nanejvýš pár sekund, jinak nic.
+    async fn extra_subtitles(
+        &self,
+        provider: kuro_core::providers::ProviderId,
+        ident: &str,
+        existing: &[kuro_core::providers::SubtitleLink],
+    ) -> Option<kuro_core::providers::SubtitleLink> {
+        let os = self.opensubtitles.as_ref()?;
+        let ctx = self.db.stream_context(provider, ident).ok()??;
+        let langs: Vec<String> = existing.iter().map(|s| s.lang.clone()).collect();
+        match tokio::time::timeout(std::time::Duration::from_secs(8), os.for_stream(&self.db, &ctx, &langs)).await {
+            Ok(Ok(found)) => found,
+            Ok(Err(e)) => {
+                eprintln!("opensubtitles: {e}");
+                None
+            }
+            Err(_) => None,
+        }
     }
 }

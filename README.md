@@ -43,6 +43,13 @@ Odinstalace: na Linuxu a macOS `… | bash -s -- --uninstall`, na Windows v Nast
 Aktualizace se nikdy nehledají samy, jen tlačítkem v Nastavení.
 Podrobně (nastavení, data, ovládání, řešení problémů, vydávání): **[docs/desktop.md](docs/desktop.md)**.
 
+### Kuro pro iPhone (zkušební)
+
+Hotový balíček pro iPhone není. Aplikaci si sestavíš a nainstaluješ sám, bez Macu,
+z Windows (WSL) nebo z Linuxu přes [xtool](https://github.com/xtool-org/xtool) s bezplatným Apple ID.
+Podpis pak platí 7 dní. Stejné jádro, SwiftUI, přehrávač mpv, synchronizace s počítačem.
+Návod: **[ios/README.md](ios/README.md)**.
+
 ## Co umí
 
 **Katalog a hledání**
@@ -59,6 +66,8 @@ Podrobně (nastavení, data, ovládání, řešení problémů, vydávání): **
 - Párování souborů podle názvu, roku, sezóny a dílu (i české a romaji názvy), kontrola délky,
   detekce dabingu a titulků. Stejné soubory nahrané víckrát se slučují.
 - Zdroje, které opakovaně nejdou pustit, klesají v pořadí.
+- Když zdroj nemá český ani slovenský zvuk či titulky, dohledají se české (případně slovenské)
+  titulky z [OpenSubtitles](https://www.opensubtitles.com).
 
 **Přehrávač** ([mpv](https://mpv.io))
 - MKV, MP4, AVI (Xvid/DivX), hardwarové dekódování, zvuk AC3/EAC3/DTS/TrueHD.
@@ -100,6 +109,7 @@ core/                   Rust – logika bez závislosti na Androidu (testuje se 
     examples/kuro.rs      CLI pro ruční ověření
   kuro-ffi/               UniFFI fasáda (`KuroCore`) → libkuro_ffi.so + Kotlin bindingy
 android/                Kotlin – Jetpack Compose UI, přehrávač mpv, stahování, televize
+ios/                    Swift – SwiftUI, přehrávač mpv (MPVKit), staví se přes xtool (návod v ios/README.md)
 ```
 
 Gradle při buildu sám přeloží Rust přes `cargo-ndk` (`arm64-v8a`, `armeabi-v7a`, `x86_64`) a vygeneruje
@@ -120,6 +130,12 @@ Nebo otevři složku `android/` v Android Studiu a dej **Run**.
 Verze pro počítač: Rust a `cd desktop && cargo run`. Za běhu potřebuje knihovnu mpv
 (Windows: `libmpv-2.dll` vedle `kuro.exe`, Linux: `libmpv2`, macOS: přibalená v `Kuro.app`).
 Balíčky pro všechny tři systémy staví workflow `.github/workflows/desktop.yml`.
+
+Titulky z OpenSubtitles potřebují klíč aplikace (zdarma, opensubtitles.com → profil → API consumers).
+Zadává se při sestavení: proměnná `KURO_OPENSUBTITLES_KEY`, pro Android i `opensubtitles.key=…`
+v `android/local.properties`, ve workflow tajemství repozitáře `OPENSUBTITLES_API_KEY`.
+Bez klíče se vše sestaví, jen bez OpenSubtitles. Bez přihlášení dává klíč 5 stažení titulků
+denně na jednu IP; Kuro je proto shání jen u zdrojů bez českých titulků a odkaz si pamatuje.
 
 ## Poznámky
 - Přehrávač je [mpv](https://mpv.io) přes knihovnu [mpv-android-lib](https://github.com/abdallahmehiz/mpv-android) (MIT) s FFmpeg a libass.

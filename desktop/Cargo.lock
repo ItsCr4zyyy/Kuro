@@ -2898,6 +2898,7 @@ dependencies = [
  "async-trait",
  "futures-util",
  "if-addrs",
+ "image",
  "md-5",
  "percent-encoding",
  "regex",

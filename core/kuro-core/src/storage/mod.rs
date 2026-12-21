@@ -25,10 +25,11 @@ pub use catalog::{Event, StoredTitle};
 pub use downloads::{Download, DownloadState, DownloadWithTitle};
 pub use library::{ContinueItem, Progress};
 pub use prune::{Budget, PruneReport};
-pub use streams::{CachedStreams, Target};
+pub use streams::{CachedStreams, StreamContext, Target};
+pub(crate) use streams::days_since_epoch;
 
 const SCHEMA: &str = include_str!("schema.sql");
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 
 /// Migrace: `MIGRATIONS[i]` převede schéma `i + 1` na `i + 2`.
 const MIGRATIONS: &[&str] = &[
@@ -38,6 +39,14 @@ const MIGRATIONS: &[&str] = &[
         imdb_id     TEXT    NOT NULL,
         removed_at  INTEGER NOT NULL,
         PRIMARY KEY (kind, imdb_id)
+    ) WITHOUT ROWID;",
+    // 2 → 3: výsledek kontroly náhledů (trailer ve smyčce místo filmu)
+    "CREATE TABLE preview_check (
+        provider    TEXT    NOT NULL,
+        ident       TEXT    NOT NULL,
+        looped      INTEGER NOT NULL,
+        checked_at  INTEGER NOT NULL,
+        PRIMARY KEY (provider, ident)
     ) WITHOUT ROWID;",
 ];
 
@@ -186,7 +195,11 @@ mod tests {
         let path = dir.join("kuro.db");
         {
             let c = Connection::open(&path).unwrap();
-            c.execute_batch(&SCHEMA.replace("CREATE TABLE watchlist_removed", "CREATE TABLE unused_removed")).unwrap();
+            // Schéma 1 = dnešní bez tabulek z pozdějších migrací.
+            let old = SCHEMA
+                .replace("CREATE TABLE watchlist_removed", "CREATE TABLE unused_removed")
+                .replace("CREATE TABLE preview_check", "CREATE TABLE unused_check");
+            c.execute_batch(&old).unwrap();
             c.pragma_update(None, "user_version", 1).unwrap();
         }
         let db = Db::open(&path).unwrap();

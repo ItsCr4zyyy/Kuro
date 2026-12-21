@@ -23,6 +23,8 @@ tokio = { version = "1", features = ["sync", "time"] }
 # Synchronizace telefon ↔ počítač: šifrování (ring už je tu kvůli rustls) a adresy sítí.
 ring = "0.17"
 if-addrs = "0.13"
+# Náhledové snímky (odhalení traileru ve smyčce); jen JPEG dekodér.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "gzip"] }
 
 [dev-dependencies]

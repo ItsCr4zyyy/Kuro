@@ -596,7 +596,7 @@ private fun StreamRow(
     Row(
         Modifier.fillMaxWidth().clickable(enabled = !resolving, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .alpha(if (s.isSuspicious) 0.5f else 1f),
+            .alpha(if (s.isSuspicious || s.maybeTrailer) 0.5f else 1f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -624,6 +624,9 @@ private fun StreamRow(
             Text(s.filename, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (s.isSuspicious) {
                 Text("Opakovaně nešel přehrát", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            }
+            if (s.maybeTrailer) {
+                Text("Možná jen trailer ve smyčce, ne film", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
             if (tooHeavy && bandwidth != null) {
                 Text(

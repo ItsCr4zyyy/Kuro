@@ -14,6 +14,18 @@ use crate::providers::ProviderId;
 /// Kolik nejlepších zdrojů se k jednomu cíli drží.
 pub const MAX_STREAMS_PER_TARGET: usize = 20;
 
+/// Odkud zdroj je: viz [`Db::stream_context`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamContext {
+    pub imdb_id: String,
+    pub series: bool,
+    pub season: u16,
+    pub episode: u16,
+    pub filename: String,
+    pub audio_langs: Vec<String>,
+    pub sub_langs: Vec<String>,
+}
+
 /// Film nebo konkrétní epizoda. Film má `season = episode = 0`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Target {
@@ -57,7 +69,7 @@ pub fn stream_ttl_ms(is_episode: bool, release_date: Option<&str>, now: i64) -> 
 }
 
 /// "YYYY-MM-DD" -> počet dnů od 1970-01-01 (proleptický gregoriánský kalendář).
-fn days_since_epoch(date: &str) -> Option<i64> {
+pub(crate) fn days_since_epoch(date: &str) -> Option<i64> {
     let mut it = date.get(..10)?.split('-');
     let (y, m, d): (i64, i64, i64) = (it.next()?.parse().ok()?, it.next()?.parse().ok()?, it.next()?.parse().ok()?);
     // Howard Hinnant, days_from_civil.
@@ -70,6 +82,55 @@ fn days_since_epoch(date: &str) -> Option<i64> {
 }
 
 impl Db {
+    /// Dřívější výsledek kontroly náhledů (`Some(true)` = trailer ve smyčce).
+    pub fn preview_verdict(&self, provider: ProviderId, ident: &str) -> Result<Option<bool>> {
+        self.with(|c| {
+            Ok(c.query_row(
+                "SELECT looped FROM preview_check WHERE provider = ?1 AND ident = ?2",
+                params![provider.as_str(), ident],
+                |r| r.get(0),
+            )
+            .optional()?)
+        })
+    }
+
+    pub fn save_preview_verdict(&self, provider: ProviderId, ident: &str, looped: bool) -> Result<()> {
+        let now = self.now();
+        self.with(|c| {
+            c.execute(
+                "INSERT OR REPLACE INTO preview_check (provider, ident, looped, checked_at) VALUES (?1, ?2, ?3, ?4)",
+                params![provider.as_str(), ident, looped, now],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// K čemu patří zdroj (titul, epizoda, jazyky z názvu souboru) – pro
+    /// dohledání titulků. Bere se poslední uložený výskyt.
+    pub fn stream_context(&self, provider: ProviderId, ident: &str) -> Result<Option<StreamContext>> {
+        self.with(|c| {
+            Ok(c.query_row(
+                "SELECT t.imdb_id, t.kind, s.season, s.episode, s.filename, s.audio_langs, s.sub_langs
+                   FROM stream s JOIN title t ON t.id = s.title_id
+                  WHERE s.provider = ?1 AND s.ident = ?2
+                  LIMIT 1",
+                params![provider.as_str(), ident],
+                |r| {
+                    Ok(StreamContext {
+                        imdb_id: r.get(0)?,
+                        series: r.get::<_, String>(1)? == "series",
+                        season: r.get(2)?,
+                        episode: r.get(3)?,
+                        filename: r.get(4)?,
+                        audio_langs: from_json(&r.get::<_, String>(5)?),
+                        sub_langs: from_json(&r.get::<_, String>(6)?),
+                    })
+                },
+            )
+            .optional()?)
+        })
+    }
+
     /// Nahradí uložené zdroje k cíli novým výsledkem hledání (max. 20 nejlepších).
     ///
     /// Prázdný výsledek NEMAŽE dřív nalezené zdroje — Webshare pod zátěží
@@ -156,9 +217,10 @@ impl Db {
                 "SELECT s.provider, s.ident, s.filename, s.size_bytes, s.height, s.hdr, s.video_codec,
                         s.audio_codec, s.channels, s.source, s.audio_langs, s.sub_langs, s.dubbed,
                         s.dual_audio, s.lang_explicit, s.confidence, s.positive_votes, s.negative_votes,
-                        COALESCE(st.ok_count, 0), COALESCE(st.fail_count, 0)
+                        COALESCE(st.ok_count, 0), COALESCE(st.fail_count, 0), COALESCE(pc.looped, 0)
                  FROM stream s
                  LEFT JOIN stream_stats st ON st.provider = s.provider AND st.ident = s.ident
+                 LEFT JOIN preview_check pc ON pc.provider = s.provider AND pc.ident = s.ident
                  WHERE s.title_id = ?1 AND s.season = ?2 AND s.episode = ?3",
             )?;
             let mut streams: Vec<FoundStream> = stmt
@@ -184,6 +246,8 @@ impl Db {
                         negative_votes: r.get(17)?,
                         ok_count: r.get(18)?,
                         fail_count: r.get(19)?,
+                        looped: r.get(20)?,
+                        preview: Default::default(),
                     }))
                 })?
                 .filter_map(|row| match row {

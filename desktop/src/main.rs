@@ -655,7 +655,14 @@ fn set_streams(a: &App, list: Vec<StreamInfo>) {
             lang: s(format::language_line(x)),
             filename: s(&x.filename),
             size: s(format::size(x)),
-            suspicious: x.fail_count >= 2 && x.ok_count == 0,
+            suspicious: (x.fail_count >= 2 && x.ok_count == 0) || x.maybe_trailer,
+            note: s(if x.maybe_trailer {
+                "Možná jen trailer ve smyčce, ne film"
+            } else if x.fail_count >= 2 && x.ok_count == 0 {
+                "Opakovaně nešel přehrát"
+            } else {
+                ""
+            }),
         })
         .collect();
     st(&a.ui()).set_streams(model(items));

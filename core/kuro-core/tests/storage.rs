@@ -65,6 +65,8 @@ fn stream(ident: &str, audio: &[&str], height: u16) -> FoundStream {
         negative_votes: 0,
         ok_count: 0,
         fail_count: 0,
+        looped: false,
+        preview: Default::default(),
     }
 }
 
@@ -367,4 +369,15 @@ fn rec_rows_skip_watched_and_remember_time() {
     db.set_watchlist(ids[0], true).unwrap();
     assert_eq!(db.rec_row("for_you").unwrap().0.len(), 1, "oblíbené už se nedoporučuje");
     assert!(db.rec_excluded_ids().unwrap().contains(&ids[0]));
+}
+
+#[test]
+fn stream_context_for_subtitles() {
+    let (db, _) = db();
+    let id = db.upsert_cards(&[meta("tt0903747", "Breaking Bad", MediaKind::Series, &["Drama"], 2008)]).unwrap()[0];
+    db.save_streams(Target { title_id: id, season: 3, episode: 7 }, &[stream("ep", &["en"], 1080)]).unwrap();
+    let ctx = db.stream_context(ProviderId::Webshare, "ep").unwrap().expect("zdroj je uložený");
+    assert_eq!((ctx.imdb_id.as_str(), ctx.series, ctx.season, ctx.episode), ("tt0903747", true, 3, 7));
+    assert_eq!(ctx.audio_langs, vec!["en".to_string()]);
+    assert!(db.stream_context(ProviderId::PrehrajTo, "ep").unwrap().is_none());
 }

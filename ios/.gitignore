@@ -1,0 +1,11 @@
+.DS_Store
+/.build
+/Packages
+/.swiftpm
+/.bsp
+/xtool
+# Vytváří scripts/build-rust.sh
+/rust
+/Sources/KuroCore/kuro_ffi.swift
+/Sources/kuro_ffiFFI/include/kuro_ffiFFI.h
+/Sources/kuro_ffiFFI/include/module.modulemap

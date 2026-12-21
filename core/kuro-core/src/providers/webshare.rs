@@ -17,7 +17,7 @@ use roxmltree::{Document, Node};
 use sha1::Sha1;
 
 use super::md5crypt::md5crypt;
-use super::{Account, LinkPurpose, Provider, ProviderId, RawFile, ResolvedLink, SearchOptions, SearchSort};
+use super::{Account, LinkPurpose, Preview, Provider, ProviderId, RawFile, ResolvedLink, SearchOptions, SearchSort};
 use crate::error::{Error, Result};
 
 const BASE: &str = "https://webshare.cz/api";
@@ -283,6 +283,10 @@ pub(crate) fn parse_search(xml: &str) -> Result<Vec<RawFile>> {
             duration_sec: None,
             max_height: None,
             dedup_key: None,
+            preview: match (child_text(f, "stripe"), child_num::<u32>(f, "stripe_count")) {
+                (Some(url), count) if !url.is_empty() && count > 1 => Preview::Stripe { url, count },
+                _ => Preview::None,
+            },
         })
         .filter(|f| !f.ident.is_empty())
         .collect())
@@ -313,6 +317,7 @@ pub(crate) fn parse_file_info(xml: &str, ident: &str) -> Result<RawFile> {
         duration_sec: duration,
         max_height: None,
         dedup_key: None,
+        preview: Preview::None,
     })
 }
 

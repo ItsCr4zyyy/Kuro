@@ -30,6 +30,10 @@ jobs:
           - os: macos-15
             asset: kuro-macos.zip
     runs-on: ${{ matrix.os }}
+    # Klíč OpenSubtitles (české titulky navíc) – tajemství repozitáře; bez něj se
+    # sestaví i tak, jen bez OpenSubtitles.
+    env:
+      KURO_OPENSUBTITLES_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
     defaults:
       run:
         shell: bash

@@ -191,7 +191,19 @@ async fn main() -> R<()> {
                 report.queries,
                 report.files_seen
             );
-            for s in report.streams.iter().take(20) {
+            // KURO_CHECK_PREVIEWS=1: projít náhledy všech zdrojů (trailer ve smyčce?).
+            let mut streams = report.streams.clone();
+            let check = std::env::var("KURO_CHECK_PREVIEWS").is_ok();
+            if check {
+                let pc = kuro_core::fakes::PreviewCheck::new(http.clone());
+                let n = streams.len();
+                let found = pc.mark(&mut streams, n, std::time::Duration::from_secs(300), |_| None).await;
+                println!("náhledy zkontrolovány u {} z {n} zdrojů\n", found.len());
+            }
+            for s in streams.iter().take(if check { usize::MAX } else { 20 }) {
+                if check {
+                    print!("{} ", if s.looped { "SMYČKA" } else { "  ok  " });
+                }
                 let langs = if s.lang_explicit {
                     format!("zvuk {:?} tit {:?}{}", s.audio_langs, s.sub_langs, if s.dubbed { " dabing" } else { "" })
                 } else {

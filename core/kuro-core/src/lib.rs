@@ -3,6 +3,7 @@
 //! všechno testovat obyčejným `cargo test` na desktopu.
 
 pub mod error;
+pub mod fakes;
 pub mod finder;
 pub mod http;
 pub mod matcher;
@@ -10,6 +11,7 @@ pub mod meta;
 pub mod providers;
 pub mod recommend;
 pub mod storage;
+pub mod subtitles;
 pub mod sync;
 pub mod text;
 pub mod time;

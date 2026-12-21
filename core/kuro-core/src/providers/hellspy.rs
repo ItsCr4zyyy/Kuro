@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use serde::Deserialize;
 
 use super::{
-    subtitle_lang, Account, LinkPurpose, Provider, ProviderId, RawFile, ResolvedLink, SearchOptions, SubtitleLink,
+    subtitle_lang, Account, LinkPurpose, Preview, Provider, ProviderId, RawFile, ResolvedLink, SearchOptions, SubtitleLink,
 };
 use crate::error::{Error, Result};
 
@@ -60,6 +60,8 @@ struct SearchItem {
     #[serde(default)]
     size: u64,
     duration: Option<f64>,
+    #[serde(default)]
+    thumbs: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -98,6 +100,7 @@ fn to_raw(i: SearchItem) -> RawFile {
         duration_sec: i.duration.filter(|d| *d > 0.0).map(|d| d as u32),
         max_height: Some(1080),
         dedup_key: Some(dedup),
+        preview: if i.thumbs.is_empty() { Preview::None } else { Preview::Frames(i.thumbs) },
     }
 }
 

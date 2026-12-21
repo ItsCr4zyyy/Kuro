@@ -43,6 +43,17 @@ impl ProviderId {
     }
 }
 
+/// Náhledové snímky z celé délky videa (pro odhalení smyčky traileru).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Preview {
+    #[default]
+    None,
+    /// Jednotlivé obrázky (Hellspy, Přehraj.to).
+    Frames(Vec<String>),
+    /// Jeden obrázek se `count` snímky vedle sebe (Webshare).
+    Stripe { url: String, count: u32 },
+}
+
 /// Soubor tak, jak ho vrátí hledání u providera.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawFile {
@@ -61,6 +72,7 @@ pub struct RawFile {
     /// Klíč pro sloučení stejného souboru u různých providerů
     /// (Hellspy zrcadlí soubory z Přehraj.to se stejným id).
     pub dedup_key: Option<String>,
+    pub preview: Preview,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -114,6 +114,16 @@ CREATE TABLE watchlist_removed (
     PRIMARY KEY (kind, imdb_id)
 ) WITHOUT ROWID;
 
+-- Kontrola náhledových snímků souboru: looped = 1, když jde nejspíš jen
+-- o trailer ve smyčce vydávaný za film. Soubor se kontroluje jen jednou.
+CREATE TABLE preview_check (
+    provider    TEXT    NOT NULL,
+    ident       TEXT    NOT NULL,
+    looped      INTEGER NOT NULL,
+    checked_at  INTEGER NOT NULL,
+    PRIMARY KEY (provider, ident)
+) WITHOUT ROWID;
+
 -- Rozkoukané pozice a zároveň historie. Film má season = episode = 0.
 CREATE TABLE progress (
     title_id    INTEGER NOT NULL REFERENCES title(id) ON DELETE CASCADE,
